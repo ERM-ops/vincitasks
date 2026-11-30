@@ -1,15 +1,9 @@
-# Rapport de TP – CI/CD M1
-
-Nom(s) :
-Dépôt :
-
 ## Jour 1 – Contrôle des changements et premier pipeline
 # Rapport de TP – CI/CD M1
 
 Nom(s) : Elyes ROUILLE
 Dépôt : https://github.com/ERM-ops/vincitasks
 
-## Jour 1 – Contrôle des changements et premier pipeline
 - Règles de protection choisies et justification :
 
   Ruleset `protection-main`, actif sur la branche par défaut (`main`), liste de contournement vide.
@@ -30,7 +24,8 @@ Dépôt : https://github.com/ERM-ops/vincitasks
   ![Refus du push direct sur main](docs/captures/j1-refus-push-direct.png)
 
 - Durée du pipeline avant / après cache : (TP 1B et 1C)
-- Difficultés rencontrées :
+- Difficultés rencontrées : Mon premier commit est parti sans le préfixe chore:. Je ne peux plus le corriger, puisque le ruleset interdit de réécrire main. Ça montre l'intérêt de vérifier avant de pousser.
+Le commit de test de l'étape 4 restait en local après le refus. Il a fallu l'annuler avec git reset --hard origin/main.
 
 ## Jour 2 – Build, versionnement et déploiement continu
 
