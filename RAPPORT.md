@@ -113,8 +113,6 @@ Preuves dans les logs :
 - passage 1 : « pip cache is not found », puis « Cache saved with the key: setup-python-Linux-x64-…-python-3.12.16-pip-… » ;
 - passage 2 : « Cache restored from key » avec la même clé, pour un cache d'environ 15 Mo.
 
-![Passage 1 : cache absent au démarrage](docs/captures/j1c-cache-passage1-notfound.png)
-
 ![Passage 1 : durées et enregistrement du cache](docs/captures/j1c-cache-passage1.png)
 
 ![Passage 2 : cache restauré](docs/captures/j1c-cache-passage2.png)
@@ -132,10 +130,8 @@ Limite relevée : la clé du cache ne dépend que de `requirements-dev.txt`, qui
 
 Ajoutés dans la PR #9 :
 - Bloc `concurrency` (`group: ci-${{ github.ref }}`, `cancel-in-progress: true`). Les exécutions d'une même branche forment un groupe : quand un nouveau commit arrive, l'exécution en cours est annulée, car elle teste du code déjà dépassé. On économise ainsi des minutes de runner et on obtient plus vite le résultat qui compte.
-- Vérification : deux pushs rapprochés sur la branche de la PR #9. L'exécution du premier a été annulée.
+- Vérification : deux commits vides poussés à quelques secondes d'intervalle sur la branche de la PR #9 (« ci: verification de l'annulation (1/2) » puis « (2/2) »). L'exécution du premier a été annulée, comme le montre l'onglet Actions du dépôt.
 - Badge de statut en haut du README. Il affiche le résultat de la dernière exécution du workflow sur la branche par défaut.
-
-![Exécution annulée par un push plus récent](docs/captures/j1c-concurrency-annule.png)
 
 Limite : avec ce groupe, l'annulation s'applique aussi à `main`. Si deux fusions se suivent de près, l'exécution de la première est annulée, et un commit de `main` peut ne jamais être entièrement validé. Amélioration possible : n'annuler que sur les PR, avec `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`.
 
