@@ -1,0 +1,126 @@
+name: Déploiement Azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version à déployer sur Azure (ex. 1.1.0)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: azure
+  cancel-in-progress: false
+
+env:
+  RESOURCE_GROUP: rg-vincitasks
+  CONTAINER_APP: vincitasks
+
+jobs:
+  deploy:
+    name: Déploiement sur Azure Container Apps
+    runs-on: ubuntu-latest
+    environment: azure
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    steps:
+      - name: Vérifier le format de la version demandée
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version invalide : '${VERSION}' (format attendu : X.Y.Z, par exemple 1.1.0)"
+            exit 1
+          fi
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Retrouver le digest de cette version
+        id: image
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${VERSION}"
+          if ! docker pull "$IMAGE"; then
+            echo "::error::L'image ${IMAGE} n'existe pas dans le registre"
+            exit 1
+          fi
+          REF=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "ref=${REF}" >> "$GITHUB_OUTPUT"
+
+      - name: Connexion à Azure par OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Déployer l'image par digest
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          az containerapp update \
+            --name "$CONTAINER_APP" \
+            --resource-group "$RESOURCE_GROUP" \
+            --image "$IMAGE" \
+            --output none
+
+      - name: Autoriser temporairement l'IP du runner
+        id: runner
+        run: |
+          IP=$(curl -fsS https://api.ipify.org)
+          az containerapp ingress access-restriction set \
+            --name "$CONTAINER_APP" --resource-group "$RESOURCE_GROUP" \
+            --rule-name runner-github --ip-address "${IP}/32" --action Allow \
+            --output none
+          FQDN=$(az containerapp show --name "$CONTAINER_APP" --resource-group "$RESOURCE_GROUP" \
+            --query properties.configuration.ingress.fqdn --output tsv)
+          echo "fqdn=${FQDN}" >> "$GITHUB_OUTPUT"
+
+      - name: Test de fumée
+        env:
+          FQDN: ${{ steps.runner.outputs.fqdn }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          for i in $(seq 1 30); do
+            if BODY=$(curl -fsS "https://${FQDN}/health"); then
+              echo "$BODY" | grep -q "\"version\":\"${VERSION}\"" && { echo "OK : $BODY"; exit 0; }
+              echo "Ancienne version encore servie : $BODY"
+            fi
+            sleep 5
+          done
+          echo "::error::L'application ne répond pas avec la version ${VERSION}"
+          exit 1
+
+      - name: Résumé du déploiement
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          VERSION: ${{ inputs.version }}
+          FQDN: ${{ steps.runner.outputs.fqdn }}
+          DECLENCHEUR: ${{ github.actor }}
+        run: |
+          {
+            echo "## Déploiement sur Azure Container Apps"
+            echo ""
+            echo "| Élément | Valeur |"
+            echo "|---|---|"
+            echo "| Version | ${VERSION} |"
+            echo "| Image | \`${IMAGE}\` |"
+            echo "| URL | https://${FQDN} (accès limité aux IP autorisées) |"
+            echo "| Déclenché par | ${DECLENCHEUR} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retirer l'IP du runner
+        if: always()
+        run: |
+          az containerapp ingress access-restriction remove \
+            --name "$CONTAINER_APP" --resource-group "$RESOURCE_GROUP" \
+            --rule-name runner-github --output none || true
