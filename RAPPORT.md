@@ -5,6 +5,11 @@ Dépôt : https://github.com/ERM-ops/vincitasks
 
 ## Jour 1 – Contrôle des changements et premier pipeline
 
+### Note sur le rendu
+
+- Le 30/11 à 16h33, le tag `rendu-jour1` a été posé sur `main`. À ce moment, la PR #9 (cache) et la PR #10 (ce rapport, parties TP 1B et 1C) étaient ouvertes mais pas encore fusionnées. Ce tag ne contient donc que la partie TP 1A du rapport.
+- Les étapes 12 et 13 du TP 1C, la fusion de la PR #9 et celle de ce rapport ont été réalisées le 01/12. Le tag `rendu-jour1-complet` marque l'état final.
+
 ### TP 1A – Règles de protection choisies et justification
 
 Ruleset `protection-main`, statut Active, appliqué à la branche par défaut (`main`), liste de contournement vide.
@@ -17,6 +22,8 @@ Ruleset `protection-main`, statut Active, appliqué à la branche par défaut (`
 | Dismiss stale pull request approvals | Une approbation ne vaut que pour le code relu : un nouveau commit l'annule. |
 | Require conversation resolution before merging | Impossible de fusionner en laissant une remarque de relecture sans réponse. |
 | Liste de contournement vide | Les règles s'appliquent aussi à l'administrateur, dont le compte est le plus dangereux s'il est compromis. |
+| Require status checks to pass (ajouté au TP 1C) | Une PR dont le lint ou les tests échouent ne peut pas être fusionnée. |
+| Require branches to be up to date (ajouté au TP 1C) | Une PR doit intégrer la dernière version de main et être retestée avant la fusion. Deux PR vertes séparément ne peuvent donc pas casser main une fois réunies. |
 
 Choix liés au travail en solo :
 - 0 approbation obligatoire : GitHub n'autorise pas l'auteur d'une PR à l'approuver. Avec 1 approbation obligatoire, aucune PR ne pourrait être fusionnée.
@@ -55,7 +62,7 @@ Mesures (exécution #2, sur `main` après la fusion de la PR #6) : durée totale
 
 ![Détail des étapes du job test et de leurs durées](docs/captures/j1b-pipeline-vert.png)
 
-Avertissement observé : « Node.js 20 is deprecated ». Les versions d'actions imposées par le sujet (`checkout@v4`, `setup-python@v5`) ciblent Node.js 20, que les runners GitHub ne fournissent plus : elles sont forcées à tourner sur Node.js 24. Elles fonctionnent, mais une mise à jour vers leurs versions majeures récentes est à prévoir.
+Avertissement observé : « Node.js 20 is deprecated ». Les versions d'actions imposées par le sujet (`checkout@v4`, `setup-python@v5`, puis `upload-artifact@v4`) ciblent Node.js 20, que les runners GitHub ne fournissent plus : elles sont forcées à tourner sur Node.js 24. Elles fonctionnent, mais une mise à jour vers leurs versions majeures récentes est à prévoir.
 
 ### TP 1B – Analyse d'un échec volontaire
 
@@ -64,9 +71,13 @@ PR #7 : le commit `test: casse volontaire de test_health` fait attendre `"ko"` a
 - La modification est annulée avec `git revert HEAD`. Cette commande crée un nouveau commit qui défait le précédent, sans réécrire l'historique. Le pipeline repasse au vert.
 - La PR a été fusionnée après le revert : le code de `main` est inchangé, et la casse puis son annulation restent visibles dans l'historique.
 
-![PR #7 en échec](docs/captures/j1b-pr-rouge.png)
+![Commit qui casse test_health et push de la branche](docs/captures/j1b-casser_pipeline.png)
+
+![PR #7 en échec : CI / test (pull_request) Failing](docs/captures/j1b-casser_pipeline-2.png)
 
 ![Ligne de cause dans les logs](docs/captures/j1b-log-echec.png)
+
+![git revert et push de l'annulation](docs/captures/j1b-casser_pipeline-correction.png)
 
 ![Retour au vert après git revert](docs/captures/j1b-pr-vert-apres-revert.png)
 
@@ -117,10 +128,30 @@ Le cache devient utile avec des dépendances lourdes (plusieurs centaines de Mo)
 
 Limite relevée : la clé du cache ne dépend que de `requirements-dev.txt`, qui inclut `requirements.txt` via `-r`. Modifier uniquement `requirements.txt` ne renouvellerait donc pas la clé. `cache-dependency-path: requirements*.txt` serait plus juste.
 
-### TP 1C – Étapes non terminées au moment du rendu
+### TP 1C – Annulation des exécutions obsolètes et badge
 
-- Étape 12, checks obligatoires dans le ruleset et preuve du blocage d'une PR en échec : non réalisée au moment du rendu.
-- Étape 13, badge dans le README et bloc `concurrency` : non réalisée au moment du rendu.
+Ajoutés dans la PR #9 :
+- Bloc `concurrency` (`group: ci-${{ github.ref }}`, `cancel-in-progress: true`). Les exécutions d'une même branche forment un groupe : quand un nouveau commit arrive, l'exécution en cours est annulée, car elle teste du code déjà dépassé. On économise ainsi des minutes de runner et on obtient plus vite le résultat qui compte.
+- Vérification : deux pushs rapprochés sur la branche de la PR #9. L'exécution du premier a été annulée.
+- Badge de statut en haut du README. Il affiche le résultat de la dernière exécution du workflow sur la branche par défaut.
+
+![Exécution annulée par un push plus récent](docs/captures/j1c-concurrency-annule.png)
+
+Limite : avec ce groupe, l'annulation s'applique aussi à `main`. Si deux fusions se suivent de près, l'exécution de la première est annulée, et un commit de `main` peut ne jamais être entièrement validé. Amélioration possible : n'annuler que sur les PR, avec `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`.
+
+### TP 1C – Checks obligatoires et preuve du blocage
+
+Dans le ruleset `protection-main` :
+- **Require status checks to pass**, avec les checks `Lint (ruff)`, `Tests (Python 3.11)` et `Tests (Python 3.12)` ;
+- **Require branches to be up to date before merging**.
+
+Le lint est rendu obligatoire au même titre que les tests. Si le lint échoue, les jobs de tests sont « sautés », et GitHub compte un job sauté comme réussi pour un check obligatoire : sans le lint dans la liste, une PR qui casse le style ne serait pas bloquée.
+
+Preuve, PR #11 : un commit casse volontairement `test_health`. `Lint (ruff)` passe, `Tests (Python 3.11)` et `Tests (Python 3.12)` échouent, et la fusion est bloquée. La PR a ensuite été fermée sans fusion.
+
+![Checks obligatoires dans le ruleset](docs/captures/j1c-ruleset-checks.png)
+
+![Fusion bloquée sur une PR en échec](docs/captures/j1c-merge-bloque.png)
 
 ### Difficultés rencontrées
 
@@ -130,6 +161,7 @@ Limite relevée : la clé du cache ne dépend que de `requirements-dev.txt`, qui
 - La PR #7, prévue pour être fermée sans fusion, a été fusionnée. Ce n'est pas bloquant, car le revert annule la casse, mais l'historique de `main` contient ces deux commits.
 - La PR #8 a été fusionnée avant l'ajout du cache. Son titre et sa description ont été corrigés ensuite, mais le message du commit de fusion garde le titre initial, qui mentionnait le cache et la concurrence.
 - Le cache n'a pas réduit la durée du pipeline. Il a fallu comprendre ce qu'il contient réellement pour interpréter les mesures.
+- Le 30/11, le tag de rendu a été posé avant la fusion des PR #9 et #10, et trois captures du rapport étaient mal nommées. Corrigé le 01/12.
 
 ## Jour 2 – Build, versionnement et déploiement continu
 
