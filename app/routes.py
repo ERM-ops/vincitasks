@@ -17,6 +17,27 @@ def _to_dict(row):
     }
 
 
+ROUTES = (
+    "GET /",
+    "GET /health",
+    "GET /tasks",
+    "POST /tasks",
+    "GET /tasks/<id>",
+    "POST /tasks/<id>/done",
+    "GET /tasks/search?q=",
+    "POST /tasks/import",
+)
+
+
+@bp.get("/")
+def index():
+    return jsonify(
+        application="VinciTasks",
+        version=current_app.config["APP_VERSION"],
+        routes=list(ROUTES),
+    )
+
+
 @bp.get("/health")
 def health():
     return jsonify(status="ok", version=current_app.config["APP_VERSION"])
