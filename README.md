@@ -20,8 +20,8 @@ python wsgi.py                   # API sur http://localhost:8000
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | /health | État et version de l'application |
-| GET | /tasks | Liste des tâches |
-| POST | /tasks | Crée une tâche `{"title": "..."}` |
+| GET | /tasks | Liste des tâches (filtre optionnel `?priorite=basse\|normale\|haute`) |
+| POST | /tasks | Crée une tâche `{"title": "...", "priorite": "normale"}` (priorité optionnelle) |
 | GET | /tasks/<id> | Détail d'une tâche |
 | POST | /tasks/<id>/done | Marque une tâche comme terminée |
 | GET | /tasks/search?q= | Recherche par titre |

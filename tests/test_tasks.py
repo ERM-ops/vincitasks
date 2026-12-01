@@ -52,3 +52,22 @@ def test_priorite_invalide_refusee(client):
         resp = client.post("/tasks", json={"title": "Invalide", "priorite": valeur})
         assert resp.status_code == 400
     assert client.get("/tasks").get_json() == []
+
+
+def test_filtre_par_priorite(client):
+    client.post("/tasks", json={"title": "Corriger la prod", "priorite": "haute"})
+    client.post("/tasks", json={"title": "Ranger le wiki", "priorite": "basse"})
+    client.post("/tasks", json={"title": "Relire la PR"})
+    titres = [t["title"] for t in client.get("/tasks?priorite=haute").get_json()]
+    assert titres == ["Corriger la prod"]
+
+
+def test_sans_filtre_toutes_les_taches(client):
+    client.post("/tasks", json={"title": "Corriger la prod", "priorite": "haute"})
+    client.post("/tasks", json={"title": "Ranger le wiki", "priorite": "basse"})
+    assert len(client.get("/tasks").get_json()) == 2
+
+
+def test_filtre_priorite_invalide_refuse(client):
+    resp = client.get("/tasks?priorite=urgente")
+    assert resp.status_code == 400

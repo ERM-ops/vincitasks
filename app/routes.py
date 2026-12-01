@@ -24,7 +24,17 @@ def health():
 
 @bp.get("/tasks")
 def list_tasks():
-    rows = get_db().execute("SELECT * FROM tasks ORDER BY id").fetchall()
+    priorite = request.args.get("priorite")
+    db = get_db()
+    if priorite is None:
+        rows = db.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+    else:
+        if priorite not in PRIORITES:
+            valeurs = ", ".join(PRIORITES)
+            return jsonify(error=f"Priorité invalide, valeurs autorisées : {valeurs}"), 400
+        rows = db.execute(
+            "SELECT * FROM tasks WHERE priority = ? ORDER BY id", (priorite,)
+        ).fetchall()
     return jsonify([_to_dict(r) for r in rows])
 
 
