@@ -1,14 +1,54 @@
 # Rapport de TP – CI/CD M1
 
-Nom(s) : Elyes ROUILLE
-Dépôt : https://github.com/ERM-ops/vincitasks
+| Élément | Valeur |
+|---|---|
+| Étudiant | Elyes ROUILLE |
+| Module | CI/CD – M1, Mastère DevOps, Sup de Vinci 2026-2027 |
+| Dépôt | https://github.com/ERM-ops/vincitasks |
+| Application | VinciTasks, API Flask de gestion de tâches |
+| Modalité | Travail individuel |
+
+## Synthèse
+
+Au départ, le code de VinciTasks était poussé directement sur `main`, sans revue ni test automatique. Au terme des deux premiers jours, toute modification passe par une Pull Request validée par une CI obligatoire. Chaque fusion produit une image Docker versionnée, déployée automatiquement en recette, puis en production après approbation. Une procédure de retour arrière a été éprouvée : la version précédente a été restaurée en 59 secondes.
+
+```mermaid
+flowchart LR
+    PR["Pull Request vers main"] --> LINT["CI : Lint (ruff)"]
+    LINT --> T311["Tests Python 3.11"]
+    LINT --> T312["Tests Python 3.12"]
+    T311 --> MERGE["Fusion dans main<br/>(checks obligatoires verts)"]
+    T312 --> MERGE
+    MERGE --> IMG["CD : image Docker<br/>publiée sur GHCR"]
+    TAG["Tag vX.Y.Z"] --> IMG
+    IMG --> REC["Recette<br/>déploiement par digest<br/>+ test de fumée"]
+    REC --> APPRO{"Approbation"}
+    APPRO --> PROD["Production<br/>déploiement par digest<br/>+ test de fumée"]
+    PROD -->|tags de version uniquement| REL["Release GitHub"]
+    RB["Rollback manuel<br/>(version X.Y.Z)"] --> APPRO
+```
+
+### Rendus
+
+| Tag | Date | Contenu |
+|---|---|---|
+| `rendu-jour1` | 30/11, 16h33 | État de `main` au moment du rendu du jour 1. Le rapport des TP 1B et 1C était alors dans la PR #10, ouverte mais pas encore fusionnée. |
+| `rendu-jour1-complet` | 01/12 | Jour 1 complet, avec les étapes 12 et 13 du TP 1C. |
+| `rendu-jour2` | 01/12 | Jour 2 complet : conteneurisation, déploiement continu, release et retour arrière. |
 
 ## Jour 1 – Contrôle des changements et premier pipeline
 
-### Note sur le rendu
+### Correspondance avec la grille d'évaluation
 
-- Le 30/11 à 16h33, le tag `rendu-jour1` a été posé sur `main`. À ce moment, la PR #9 (cache) et la PR #10 (ce rapport, parties TP 1B et 1C) étaient ouvertes mais pas encore fusionnées. Ce tag ne contient donc que la partie TP 1A du rapport.
-- Les étapes 12 et 13 du TP 1C, la fusion de la PR #9 et celle de ce rapport ont été réalisées le 01/12. Le tag `rendu-jour1-complet` marque l'état final.
+| Critère | Points | Où le trouver |
+|---|---|---|
+| Branche `main` protégée : PR obligatoire, push forcé et suppression interdits, pas de contournement | 4 | TP 1A – Règles de protection |
+| Preuve du refus de push direct | 2 | TP 1A – Preuve du refus de push direct |
+| CODEOWNERS et modèle de PR présents et utilisés | 2 | TP 1A – Contributions (PR #1) ; modèle rempli sur toutes les PR |
+| PR « priorite » : commits conventionnels, 2 tests, revue avec commentaire | 3 | TP 1A – Contributions (PR #2) |
+| Workflow : 2 jobs, `needs`, matrice, permissions minimales, artefact JUnit | 4 | TP 1C – Deux jobs, matrice et artefact JUnit |
+| Cache pip et mesures de durée argumentées | 2 | TP 1C – Durée du pipeline avant / après cache |
+| Checks obligatoires et preuve du blocage d'une PR en échec | 2 | TP 1C – Checks obligatoires et preuve du blocage |
 
 ### TP 1A – Règles de protection choisies et justification
 
@@ -149,7 +189,7 @@ Preuve, PR #11 : un commit casse volontairement `test_health`. `Lint (ruff)` pas
 
 ![Fusion bloquée sur une PR en échec](docs/captures/j1c-merge-bloque.png)
 
-### Difficultés rencontrées
+### Difficultés rencontrées (jour 1)
 
 - Le premier commit a été poussé sans le préfixe `chore:`. Il n'est plus corrigeable, puisque le ruleset interdit de réécrire l'historique de `main`. Cela montre l'intérêt de vérifier un commit avant de le pousser.
 - Après le refus du push direct, le commit de test restait en local : ma branche avait un commit d'avance sur `origin/main`. Il a fallu l'annuler avec `git reset --hard origin/main`.
@@ -158,7 +198,27 @@ Preuve, PR #11 : un commit casse volontairement `test_health`. `Lint (ruff)` pas
 - La PR #8 a été fusionnée avant l'ajout du cache. Son titre et sa description ont été corrigés ensuite, mais le message du commit de fusion garde le titre initial, qui mentionnait le cache et la concurrence.
 - Le cache n'a pas réduit la durée du pipeline. Il a fallu comprendre ce qu'il contient réellement pour interpréter les mesures.
 
+### Ce que je retiens du jour 1
+
+- Le contrôle des changements repose sur des règles appliquées par l'outil, pas sur la bonne volonté de chacun : même l'administrateur du dépôt passe par une PR.
+- Un pipeline n'a de valeur que s'il est obligatoire. Tant que les checks ne sont pas requis, une PR en échec reste fusionnable.
+- Le premier maillon d'une chaîne de jobs doit lui aussi être obligatoire, car un job sauté compte comme réussi.
+- Un pipeline rapide est un pipeline utilisé : la détection d'un test cassé en 13 s permet de corriger avant de passer à autre chose. Une optimisation comme le cache doit être mesurée, pas supposée.
+
 ## Jour 2 – Build, versionnement et déploiement continu
+
+### Correspondance avec la grille d'évaluation
+
+| Critère | Points | Où le trouver |
+|---|---|---|
+| Dockerfile : multi-stage, slim, non root, gunicorn, `APP_VERSION`, healthcheck | 4 | TP 2A – Dockerfile |
+| Image publiée sur GHCR avec tags sha et semver, cache de build | 3 | TP 2A – Publication de l'image ; Version 1.0.0 |
+| Permissions minimales par job, aucun secret en clair | 2 | TP 2B – Déploiement par digest (tableau des permissions) |
+| Environnements recette et production, approbation obligatoire en production | 3 | TP 2B – Environnements |
+| Déploiement par digest et test de fumée vérifiant la version | 3 | TP 2B – Déploiement par digest et test de fumée |
+| Release v1.1.0 publiée et justification semver | 2 | TP 2C – Release v1.1.0 |
+| Retour arrière fonctionnel, temps de restauration mesuré et analysé | 2 | TP 2C – Workflow de retour arrière ; Exercice d'incident |
+| Qualité du rapport : tailles d'images, tag ou digest, captures | 1 | TP 2A – Dockerfile ; Version 1.0.0 |
 
 ### TP 2A – Dockerfile
 
@@ -318,6 +378,13 @@ Une surveillance avec alertes sur `/health` et sur le taux d'erreurs réduirait 
 - Sous PowerShell, `curl` est un alias d'`Invoke-WebRequest` : il faut appeler `curl.exe` pour le test local.
 - Docker Desktop affiche deux tailles (sur disque et compressée) : les deux sont reportées.
 - Incohérence du sujet sur le contenu de la v1.1.0, traitée par l'ajout d'une vraie fonctionnalité rétrocompatible.
+
+### Ce que je retiens du jour 2
+
+- Une image Docker est un artefact construit une seule fois, puis promu d'environnement en environnement. Identifiée par son digest, c'est exactement la même image qui passe en recette puis en production.
+- Le versionnement sémantique communique l'impact d'un changement à ceux qui utilisent l'application. La release automatique en garde la trace, avec la liste des PR intégrées.
+- La sécurité de la chaîne repose sur le moindre privilège (permissions par job, jeton éphémère, conteneur non root) et sur la validation des entrées, comme la version demandée au rollback.
+- Un retour arrière ne vaut que s'il a été éprouvé. Mesuré à 59 s, son principal coût était l'attente de l'approbation manuelle, et non la technique.
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
