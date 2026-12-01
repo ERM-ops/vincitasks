@@ -157,9 +157,167 @@ Preuve, PR #11 : un commit casse volontairement `test_health`. `Lint (ruff)` pas
 - La PR #7, prévue pour être fermée sans fusion, a été fusionnée. Ce n'est pas bloquant, car le revert annule la casse, mais l'historique de `main` contient ces deux commits.
 - La PR #8 a été fusionnée avant l'ajout du cache. Son titre et sa description ont été corrigés ensuite, mais le message du commit de fusion garde le titre initial, qui mentionnait le cache et la concurrence.
 - Le cache n'a pas réduit la durée du pipeline. Il a fallu comprendre ce qu'il contient réellement pour interpréter les mesures.
-- Le 30/11, le tag de rendu a été posé avant la fusion des PR #9 et #10, et trois captures du rapport étaient mal nommées. Corrigé le 01/12.
 
 ## Jour 2 – Build, versionnement et déploiement continu
+
+### TP 2A – Dockerfile
+
+Le `Dockerfile` respecte les exigences du sujet :
+
+| Exigence | Mise en œuvre |
+|---|---|
+| Multi-stage | Une étape `build` installe les dépendances dans `/install` ; l'image finale ne copie que ce dossier (`COPY --from=build /install /usr/local`). Elle ne contient donc ni le cache de pip ni les fichiers de travail de l'installation. |
+| Image de base | `python:3.12-slim` pour les deux étapes. |
+| Utilisateur non root | `useradd --uid 10001`, puis `USER 10001` : si l'application est compromise, l'attaquant n'a pas les droits root dans le conteneur. |
+| Serveur | `gunicorn -b 0.0.0.0:8000 wsgi:app`. Le bloc `app.run(debug=True)` de `wsgi.py` n'est jamais exécuté dans le conteneur. |
+| Version | `ARG APP_VERSION` recopié dans `ENV APP_VERSION`, renvoyé par `/health`. |
+| Base SQLite | `VINCITASKS_DB=/tmp/vincitasks.db` : l'utilisateur 10001 ne peut pas écrire dans `/app`, qui appartient à root. |
+| HEALTHCHECK | Appel de `/health` en Python (`urllib`), car l'image slim ne contient ni `curl` ni `wget`. |
+
+Deux choix d'ordre des instructions, pour profiter du cache des couches :
+- `requirements.txt` est copié et installé avant le code : modifier le code ne relance pas l'installation des dépendances.
+- `ARG`/`ENV APP_VERSION` sont déclarés le plus tard possible : la version change à chaque build et invaliderait sinon toutes les couches suivantes.
+
+Le `.dockerignore` exclut notamment `.git`, `.venv`, `tests`, `*.db`, la documentation et les fichiers de CI : le contexte de build est plus léger et rien d'inutile ou de sensible n'entre dans l'image.
+
+Test local : `/health` renvoie `{"status":"ok","version":"0.0.1-local"}`, `docker exec vt id` renvoie `uid=10001(appuser)` et le conteneur passe à l'état `healthy`.
+
+![Test local : version, utilisateur non root, healthcheck](docs/captures/j2-test-local-recadree.png)
+
+**Tailles des images**
+
+| Image | Taille sur disque | Taille compressée (téléchargée) |
+|---|---|---|
+| `vincitasks:local` (`python:3.12-slim`) | 196 Mo | 47,3 Mo |
+| `vincitasks:full` (`python:3.12`) | 1,62 Go | 416 Mo |
+
+L'image complète est environ 8 fois plus lourde. Elle embarque des compilateurs, des en-têtes de développement et de nombreux paquets Debian dont l'application n'a pas besoin. Une image slim se télécharge et démarre plus vite, coûte moins en stockage, et présente moins de composants susceptibles de contenir des vulnérabilités.
+
+![Comparaison des tailles](docs/captures/j2-tailles-images.png)
+
+### TP 2A – Publication de l'image sur GHCR
+
+Workflow `.github/workflows/cd.yml`, déclenché sur chaque push dans `main` et sur les tags `v*.*.*`. Job `Image Docker` :
+- permissions retirées au niveau du workflow (`permissions: {}`), puis limitées à `contents: read` et `packages: write` pour ce seul job ;
+- Buildx (`docker/setup-buildx-action@v3`), puis connexion à `ghcr.io` avec le jeton éphémère `GITHUB_TOKEN` (`docker/login-action@v3`), sans aucun secret stocké ;
+- calcul des tags avec `docker/metadata-action@v5` : `sha-xxxxxxx` pour chaque commit, et la version semver (`1.0.0`) plus `latest` pour un tag de version ;
+- build et publication avec `docker/build-push-action@v6`, avec `APP_VERSION` égal à la version calculée et le cache GitHub Actions (`cache-from: type=gha`, `cache-to: type=gha,mode=max`).
+
+Lors du build du tag `v1.0.0`, les couches des dépendances et du code sont reprises du build précédent (`CACHED`). Seule la fin du Dockerfile, à partir de la version, est reconstruite : c'est l'effet direct du placement de `APP_VERSION` en fin de fichier.
+
+![Premier build sur main](docs/captures/j2-cd-image-main.png)
+
+![Couches reprises du cache lors du build du tag v1.0.0](docs/captures/j2-cache-build.png)
+
+![Package GHCR avec les tags 1.0.0, latest et sha](docs/captures/j2-package-tags.png)
+
+### TP 2A – Version 1.0.0 : tag et digest
+
+Digest de l'image `1.0.0` : `sha256:e077bc7d622132ff32b16c79c46540441214cb046660e8c259ebe3a01c3a7192`.
+
+![Digest de la version 1.0.0](docs/captures/j2-digest-1.0.0.png)
+
+**Différence entre un tag et un digest.** Un tag est une étiquette lisible (`1.0.0`, `latest`) qui pointe vers une image et peut être déplacée vers une autre image à tout moment. Un digest est l'empreinte SHA-256 du contenu de l'image : il est immuable et désigne toujours exactement les mêmes octets.
+
+Illustration observée sur ce dépôt : le tag `sha-c460262` désignait d'abord l'image construite sur `main` (version `sha-c460262`). Le build du tag `v1.0.0`, sur le même commit, l'a ensuite déplacé vers une nouvelle image (version `1.0.0`). Chaque digest, lui, désigne toujours la même image. La mention « OS / Arch 2 » du package correspond à l'image et à son attestation de provenance ajoutée par Buildx, pas à une seconde architecture.
+
+### TP 2B – Environnements recette et production
+
+| Environnement | Règles |
+|---|---|
+| `recette` | Aucun reviewer. Déploiements autorisés depuis la branche `main` et les tags `v*`. |
+| `production` | Reviewer obligatoire : ERM-ops. « Prevent self-review » désactivé, car je travaille seul : sinon personne ne pourrait approuver. Contournement par les administrateurs désactivé, comme la liste de contournement vide du ruleset. Déploiements autorisés depuis `main` et les tags `v*`. |
+
+![Environnement recette](docs/captures/j2-environnement-recette.png)
+
+![Environnement production](docs/captures/j2-environnement-production.png)
+
+### TP 2B – Déploiement par digest et test de fumée
+
+- `.gitattributes` (`*.sh text eol=lf`) : les scripts sont stockés en LF et s'exécutent sur le runner Linux, même édités sous Windows.
+- `scripts/deploy.sh` remplace le conteneur de l'environnement visé ; `scripts/smoke-test.sh` interroge `/health` jusqu'à 40 s et vérifie que la version renvoyée est celle attendue.
+- Le job `image` expose deux sorties : la version et la référence immuable `ghcr.io/erm-ops/vincitasks@sha256:…`. Le nom du dépôt est mis en minuscules (`${GITHUB_REPOSITORY,,}`), comme l'exige le registre.
+- `deploy-recette` (environnement `recette`) puis `deploy-production` (environnement `production`, après la recette) déploient cette référence par digest, lancent le test de fumée, et la production écrit un résumé : image, version, commit, auteur.
+
+Déployer par digest garantit que la production reçoit exactement l'image construite et testée en recette, même si un tag est déplacé entre-temps.
+
+| Job | Permissions | Justification |
+|---|---|---|
+| `image` | `contents: read`, `packages: write` | Lire le code, publier l'image |
+| `deploy-recette`, `deploy-production` | `contents: read`, `packages: read` | Récupérer les scripts, télécharger l'image |
+| `release` | `contents: write` | Créer la release |
+| `rollback` | `contents: read`, `packages: read` | Récupérer les scripts, télécharger l'image |
+
+Les valeurs dynamiques (version, image, entrée du rollback) passent par des variables d'environnement et ne sont jamais insérées directement dans les commandes.
+
+![Attente d'approbation avant la production](docs/captures/j2-attente-approbation.png)
+
+![Fenêtre d'approbation du déploiement en production](docs/captures/j2-resume-deploiement-1.png)
+
+![Résumé du déploiement en production de la v1.1.0](docs/captures/j2-resume-deploiement.png)
+
+### TP 2C – Release v1.1.0 et justification semver
+
+Job `release` : exécuté uniquement sur les tags `v*` (`if: startsWith(github.ref, 'refs/tags/v')`), après le déploiement en production, avec la seule permission `contents: write`. La variable `GH_REPO` indique le dépôt à `gh`, car ce job ne clone pas le code.
+
+La release v1.1.0 a été publiée automatiquement, avec des notes listant les PR #13, #14 et #15.
+
+![Pipeline de la v1.1.0 : image, recette, production, release](docs/captures/j2-cd-v1.1.0.png)
+
+![Release v1.1.0](docs/captures/j2-release-v1.1.0.png)
+
+**Pourquoi un incrément mineur.** En versionnement sémantique (MAJEUR.MINEUR.CORRECTIF), on augmente le mineur quand on ajoute une fonctionnalité sans rien casser pour les utilisateurs existants. La v1.1.0 ajoute le filtre `GET /tasks?priorite=basse|normale|haute` (PR #15). Sans ce paramètre, `GET /tasks` se comporte exactement comme en 1.0.0, et aucune route n'est supprimée ni modifiée. Ce n'est pas un majeur, car rien n'est cassé. Ce n'est pas un correctif, car il s'agit d'une nouvelle fonctionnalité et non d'une correction.
+
+Remarque : le sujet présente la v1.1.0 comme « contenant le champ priorité du jour 1 ». Dans ce dépôt, ce champ était déjà présent dans la 1.0.0, car le tag a été posé après la fusion du jour 1. Le filtre par priorité a donc été ajouté comme nouvelle fonctionnalité rétrocompatible, pour que l'incrément mineur corresponde réellement au contenu de la version.
+
+![PR #15 : filtre par priorité, checks obligatoires au vert](docs/captures/j2-filtre-priorite.png)
+
+### TP 2C – Workflow de retour arrière
+
+`.github/workflows/rollback.yml`, déclenché manuellement (`workflow_dispatch`) avec une entrée obligatoire `version` :
+1. il s'exécute dans l'environnement `production`, donc avec approbation ;
+2. il vérifie que la version est au format `X.Y.Z`, ce qui bloque aussi toute tentative d'injection de commande ;
+3. il tire `ghcr.io/erm-ops/vincitasks:<version>`, avec un échec explicite si elle n'existe pas ;
+4. il retrouve le digest de cette image et la redéploie par digest ;
+5. il lance le test de fumée sur cette version et écrit un résumé horodaté.
+
+Vérification de l'échec explicite : avec la version `9.9.9`, le job s'arrête avec « L'image ghcr.io/erm-ops/vincitasks:9.9.9 n'existe pas dans le registre ».
+
+![Échec explicite pour une version inexistante](docs/captures/j2-rollback-version-inexistante.png)
+
+### TP 2C – Exercice d'incident et temps de restauration
+
+Scénario : la 1.1.0 est déclarée défectueuse, retour à la 1.0.0.
+
+| Étape | Heure |
+|---|---|
+| Décision et lancement du rollback | 11:52:51 |
+| Test de fumée réussi en 1.0.0 | 11:53:50 |
+| **Temps de restauration** | **59 s** |
+
+L'heure de décision n'ayant pas été notée séparément, c'est l'heure de lancement du workflow qui sert de référence. Elle est déduite de la durée totale de l'exécution (59 s). Sur ces 59 s, le job lui-même ne dure que 12 s : le reste correspond surtout à l'attente de l'approbation manuelle.
+
+L'image restaurée a le digest `sha256:e077bc7d…3a7192`, identique à celui relevé pour la 1.0.0 à l'étape 4 : c'est exactement la version validée qui est revenue en production.
+
+![Rollback en attente d'approbation](docs/captures/j2-rollback-approbation.png)
+
+![Résumé du retour arrière](docs/captures/j2-rollback-resume.png)
+
+Dans un incident réel, le temps de restauration commence à la détection du problème, et non à la décision. Il faudrait donc y ajouter le temps de détection et de diagnostic.
+
+**Deux idées pour le réduire :**
+1. **Réduire l'attente d'approbation**, qui représente l'essentiel du temps mesuré. On peut désigner plusieurs approbateurs d'astreinte, notifiés immédiatement, ou créer un environnement dédié au rollback avec une règle allégée : revenir à une version déjà validée en production présente moins de risque qu'un nouveau déploiement.
+2. **Automatiser le retour arrière.** Si le test de fumée échoue après un déploiement en production, le pipeline redéploie automatiquement le digest précédent. Avec un déploiement en bleu/vert, l'ancienne version reste démarrée à côté de la nouvelle, et le retour arrière se réduit à rebasculer le trafic, en quelques secondes.
+
+Une surveillance avec alertes sur `/health` et sur le taux d'erreurs réduirait aussi le temps de détection, qui n'est pas mesuré dans cet exercice.
+
+### Difficultés rencontrées (jour 2)
+
+- Le premier déploiement en production est passé sans approbation : la case « Required reviewers » n'était pas cochée. Le « 1 protection rule » affiché ne correspondait qu'à la restriction de branches. Corrigé, puis exécution relancée : la production attend bien l'approbation.
+- En collant des fichiers complets dans VS Code, le saut de ligne final a disparu. Ruff a signalé `W292` et, le lint étant un check obligatoire, la fusion de la PR #15 est restée bloquée jusqu'à la correction (`ruff check . --fix`). Le réglage « Insert Final Newline » de VS Code évite le problème.
+- Sous PowerShell, `curl` est un alias d'`Invoke-WebRequest` : il faut appeler `curl.exe` pour le test local.
+- Docker Desktop affiche deux tailles (sur disque et compressée) : les deux sont reportées.
+- Incohérence du sujet sur le contenu de la v1.1.0, traitée par l'ajout d'une vraie fonctionnalité rétrocompatible.
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
