@@ -1,3 +1,13 @@
+def test_page_accueil(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["application"] == "VinciTasks"
+    assert data["version"] == client.get("/health").get_json()["version"]
+    assert "GET /health" in data["routes"]
+    assert "GET /tasks" in data["routes"]
+
+
 def test_health(client):
     resp = client.get("/health")
     assert resp.status_code == 200
