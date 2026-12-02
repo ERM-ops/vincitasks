@@ -1,11 +1,11 @@
 # Etape 1 (build) : installation des dependances dans /install
-FROM python:3.12-slim AS build
+FROM python:3.15-slim AS build
 WORKDIR /build
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Etape 2 (image finale) : Python, les dependances deja installees et le code, rien d'autre
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV VINCITASKS_DB=/tmp/vincitasks.db \
     PYTHONDONTWRITEBYTECODE=1 \
