@@ -1,31 +1,69 @@
 # Rapport de TP – CI/CD M1
 
+[![CI](https://github.com/ERM-ops/vincitasks/actions/workflows/ci.yml/badge.svg)](https://github.com/ERM-ops/vincitasks/actions/workflows/ci.yml) [![CD](https://github.com/ERM-ops/vincitasks/actions/workflows/cd.yml/badge.svg)](https://github.com/ERM-ops/vincitasks/actions/workflows/cd.yml) [![Release](https://img.shields.io/github/v/release/ERM-ops/vincitasks)](https://github.com/ERM-ops/vincitasks/releases)
+
 | Élément | Valeur |
 |---|---|
 | Étudiant | Elyes ROUILLE |
 | Module | CI/CD – M1, Mastère DevOps, Sup de Vinci 2026-2027 |
 | Dépôt | https://github.com/ERM-ops/vincitasks |
-| Application | VinciTasks, API Flask de gestion de tâches |
+| Application | VinciTasks, API Flask de gestion de tâches, avec une interface web depuis la v1.3.0 |
 | Modalité | Travail individuel |
+| Hébergement réel | Azure Container Apps, accès limité à mon adresse IP (hors sujet, voir la [dernière partie](#au-delà-du-sujet--déploiement-réel-sur-azure)) |
+
+## Sommaire
+
+1. [Synthèse](#synthèse)
+2. [Jour 1 – Contrôle des changements et premier pipeline](#jour-1--contrôle-des-changements-et-premier-pipeline)
+3. [Jour 2 – Build, versionnement et déploiement continu](#jour-2--build-versionnement-et-déploiement-continu)
+4. [Jour 3 – Sécurité dans le pipeline](#jour-3--sécurité-dans-le-pipeline-secrets-sast-sca)
+5. [Jour 4 – DAST, non-régression, performance du pipeline](#jour-4--dast-non-régression-performance-du-pipeline)
+6. [Au-delà du sujet – Déploiement réel sur Azure](#au-delà-du-sujet--déploiement-réel-sur-azure)
 
 ## Synthèse
 
 Au départ, le code de VinciTasks était poussé directement sur `main`, sans revue ni test automatique. Au terme des deux premiers jours, toute modification passe par une Pull Request validée par une CI obligatoire. Chaque fusion produit une image Docker versionnée, déployée automatiquement en recette, puis en production après approbation. Une procédure de retour arrière a été éprouvée : la version précédente a été restaurée en 59 secondes.
 
+Après le rendu du jour 2, j'ai prolongé le travail en dehors du sujet. La v1.3.0, qui ajoute une interface web, tourne sur Azure Container Apps. Elle y est déployée par un workflow qui se connecte à Azure sans mot de passe (OIDC), et elle n'est joignable que depuis mon adresse IP.
+
+### Chiffres clés
+
+| Mesure | Valeur |
+|---|---|
+| Push direct sur `main` | Refusé, administrateur compris |
+| Pull Requests | 22, dont 21 fusionnées (la PR #11 a été fermée exprès : c'était la preuve du blocage) |
+| Tests automatisés | 16, exécutés sur Python 3.11 et 3.12 à chaque PR |
+| Checks obligatoires avant fusion | 3 : lint, tests Python 3.11, tests Python 3.12 |
+| Délai entre un push et la détection d'un test cassé | Environ 13 s |
+| Taille de l'image | 196 Mo sur base slim, contre 1,62 Go avec l'image Python complète |
+| Temps de restauration mesuré | 59 s, approbation comprise |
+| Releases publiées par le pipeline | v1.1.0, v1.2.0, v1.3.0 |
+| De l'ouverture d'une PR à la mise en ligne sur Azure (v1.3.0) | 13 min, trois approbations comprises |
+
 ```mermaid
-flowchart LR
-    PR["Pull Request vers main"] --> LINT["CI : Lint (ruff)"]
-    LINT --> T311["Tests Python 3.11"]
-    LINT --> T312["Tests Python 3.12"]
-    T311 --> MERGE["Fusion dans main<br/>(checks obligatoires verts)"]
-    T312 --> MERGE
-    MERGE --> IMG["CD : image Docker<br/>publiée sur GHCR"]
-    TAG["Tag vX.Y.Z"] --> IMG
-    IMG --> REC["Recette<br/>déploiement par digest<br/>+ test de fumée"]
-    REC --> APPRO{"Approbation"}
-    APPRO --> PROD["Production<br/>déploiement par digest<br/>+ test de fumée"]
-    PROD -->|tags de version uniquement| REL["Release GitHub"]
-    RB["Rollback manuel<br/>(version X.Y.Z)"] --> APPRO
+flowchart TB
+    subgraph CI["1. Intégration continue : chaque Pull Request vers main"]
+        direction LR
+        PR["Pull Request"] --> LINT["Lint<br/>ruff"]
+        LINT --> T311["Tests<br/>Python 3.11"]
+        LINT --> T312["Tests<br/>Python 3.12"]
+        T311 --> MERGE["Fusion<br/>3 checks obligatoires verts"]
+        T312 --> MERGE
+    end
+    subgraph CD["2. Déploiement continu : push sur main ou tag vX.Y.Z"]
+        direction LR
+        IMG["Image Docker<br/>publiée sur GHCR"] --> REC["Recette<br/>digest + test de fumée"]
+        REC --> APPRO{"Approbation"}
+        APPRO --> PROD["Production<br/>digest + test de fumée"]
+        PROD -->|"tags uniquement"| REL["Release GitHub"]
+    end
+    subgraph EXT["3. Hors sujet : hébergement réel"]
+        direction LR
+        AZ["Workflow manuel<br/>+ approbation"] --> ACA["Azure Container Apps<br/>accès limité par IP"]
+    end
+    CI --> CD
+    RB["Retour arrière manuel<br/>version X.Y.Z"] --> CD
+    CD -. "image versionnée" .-> EXT
 ```
 
 ### Rendus
@@ -35,6 +73,8 @@ flowchart LR
 | `rendu-jour1` | 30/11, 16h33 | État de `main` au moment du rendu du jour 1. Le rapport des TP 1B et 1C était alors dans la PR #10, ouverte mais pas encore fusionnée. |
 | `rendu-jour1-complet` | 01/12 | Jour 1 complet, avec les étapes 12 et 13 du TP 1C. |
 | `rendu-jour2` | 01/12 | Jour 2 complet : conteneurisation, déploiement continu, release et retour arrière. |
+
+Les PR #19 à #22, postérieures à ce tag, ajoutent un déploiement réel sur Azure et une interface web, hors sujet : voir [Au-delà du sujet](#au-delà-du-sujet--déploiement-réel-sur-azure).
 
 ## Jour 1 – Contrôle des changements et premier pipeline
 
@@ -65,10 +105,11 @@ Ruleset `protection-main`, statut Active, appliqué à la branche par défaut (`
 | Require status checks to pass (ajouté au TP 1C) | Une PR dont le lint ou les tests échouent ne peut pas être fusionnée. |
 | Require branches to be up to date (ajouté au TP 1C) | Une PR doit intégrer la dernière version de main et être retestée avant la fusion. Deux PR vertes séparément ne peuvent donc pas casser main une fois réunies. |
 
-Choix liés au travail en solo :
-- 0 approbation obligatoire : GitHub n'autorise pas l'auteur d'une PR à l'approuver. Avec 1 approbation obligatoire, aucune PR ne pourrait être fusionnée.
-- « Require review from Code Owners » non activé, pour la même raison : je suis le seul code owner déclaré dans `.github/CODEOWNERS`.
-- Limite assumée : sans second relecteur, l'outil ne garantit pas le principe des « quatre yeux ». En équipe, je passerais à 1 approbation obligatoire et j'activerais la revue par les code owners.
+> [!NOTE]
+> **Choix liés au travail en solo**
+> - 0 approbation obligatoire : GitHub n'autorise pas l'auteur d'une PR à l'approuver. Avec 1 approbation obligatoire, aucune PR ne pourrait être fusionnée.
+> - « Require review from Code Owners » non activé, pour la même raison : je suis le seul code owner déclaré dans `.github/CODEOWNERS`.
+> - Limite assumée : sans second relecteur, l'outil ne garantit pas le principe des « quatre yeux ». En équipe, je passerais à 1 approbation obligatoire et j'activerais la revue par les code owners.
 
 ![Ruleset protection-main : actif, liste de contournement vide, cible main](docs/captures/j1-rules.png)
 
@@ -231,10 +272,10 @@ Preuve, PR #11 : un commit casse volontairement `test_health`. Ce commit a aussi
 
 ### Ce que je retiens du jour 1
 
-- Le contrôle des changements repose sur des règles appliquées par l'outil, pas sur la bonne volonté de chacun : même l'administrateur du dépôt passe par une PR.
+- Le contrôle des changements tient parce que GitHub applique lui-même les règles : même l'administrateur du dépôt passe par une PR.
 - Un pipeline n'a de valeur que s'il est obligatoire. Tant que les checks ne sont pas requis, une PR en échec reste fusionnable.
 - Le premier maillon d'une chaîne de jobs doit lui aussi être obligatoire : un job sauté compte comme réussi, ou, dans une matrice, n'est jamais rapporté et laisse la PR en attente sans explication.
-- Un pipeline rapide est un pipeline utilisé : la détection d'un test cassé en 13 s permet de corriger avant de passer à autre chose. Une optimisation comme le cache doit être mesurée, pas supposée.
+- Avec 13 s entre le push et la détection d'un test cassé, on corrige avant d'être passé à autre chose. Le cache, lui, n'a rien fait gagner sur ce projet : sans mesure, je l'aurais cru utile.
 
 ## Jour 2 – Build, versionnement et déploiement continu
 
@@ -385,7 +426,8 @@ La release v1.1.0 a été publiée automatiquement, avec des notes listant les P
 
 **Pourquoi un incrément mineur.** En versionnement sémantique (MAJEUR.MINEUR.CORRECTIF), on augmente le mineur quand on ajoute une fonctionnalité sans rien casser pour les utilisateurs existants. La v1.1.0 ajoute le filtre `GET /tasks?priorite=basse|normale|haute` (PR #15). Sans ce paramètre, `GET /tasks` se comporte exactement comme en 1.0.0, et aucune route n'est supprimée ni modifiée. Ce n'est pas un majeur, car rien n'est cassé. Ce n'est pas un correctif, car il s'agit d'une nouvelle fonctionnalité et non d'une correction.
 
-Remarque : le sujet présente la v1.1.0 comme « contenant le champ priorité du jour 1 ». Dans ce dépôt, ce champ était déjà présent dans la 1.0.0, car le tag a été posé après la fusion du jour 1. Le filtre par priorité a donc été ajouté comme nouvelle fonctionnalité rétrocompatible, pour que l'incrément mineur corresponde réellement au contenu de la version.
+> [!NOTE]
+> Le sujet présente la v1.1.0 comme « contenant le champ priorité du jour 1 ». Dans ce dépôt, ce champ était déjà présent dans la 1.0.0, car le tag a été posé après la fusion du jour 1. Le filtre par priorité a donc été ajouté comme nouvelle fonctionnalité rétrocompatible, pour que l'incrément mineur corresponde réellement au contenu de la version.
 
 ![PR #15 : filtre par priorité, checks obligatoires au vert](docs/captures/j2-filtre-priorite.png)
 
@@ -449,8 +491,192 @@ Une surveillance avec alertes sur `/health` et sur le taux d'erreurs réduirait 
 - Une image Docker est un artefact construit une seule fois, puis promu d'environnement en environnement. Identifiée par son digest, c'est exactement la même image qui passe en recette puis en production.
 - Le versionnement sémantique communique l'impact d'un changement à ceux qui utilisent l'application. La release automatique en garde la trace, avec la liste des PR intégrées.
 - La sécurité de la chaîne repose sur le moindre privilège (permissions par job, jeton éphémère, conteneur non root) et sur la validation des entrées, comme la version demandée au rollback.
-- Un retour arrière ne vaut que s'il a été éprouvé. Mesuré à 59 s, son principal coût était l'attente de l'approbation manuelle, et non la technique.
+- Le retour arrière a été joué en conditions réelles : 59 s au total, dont 12 s de job. Le reste correspond surtout à l'attente de l'approbation manuelle.
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
+
+## Au-delà du sujet – Déploiement réel sur Azure
+
+Cette partie a été réalisée après le tag `rendu-jour2`, en dehors du sujet et de sa liste de bonus (PR #19 à #22). Elle complète le TP 2B sans le remplacer.
+
+Dans le TP 2B, la recette et la production sont des conteneurs lancés sur le runner GitHub. Ils disparaissent à la fin du job : l'application n'est jamais visible dans un navigateur. J'ai voulu voir ce que devient la chaîne face à un vrai hébergeur. Il faut alors authentifier le pipeline auprès du cloud, limiter ses droits, décider qui peut joindre l'application et gérer le démarrage à froid.
+
+| Question | Réponse |
+|---|---|
+| Où tourne l'application ? | Azure Container Apps, région France Central, abonnement Azure for Students |
+| Qui peut y accéder ? | Uniquement mon adresse IP : toutes les autres sont refusées |
+| Comment le pipeline se connecte-t-il à Azure ? | Par OIDC, sans mot de passe ni clé stockés dans GitHub |
+| Qui autorise un déploiement ? | Moi, par l'approbation de l'environnement GitHub `azure` |
+| Quelle version est en ligne ? | 1.3.0, avec une interface web pour gérer les tâches |
+
+### Architecture
+
+| Élément | Choix |
+|---|---|
+| Service | Azure Container Apps |
+| Ressources | Groupe `rg-vincitasks`, environnement `cae-vincitasks`, application `vincitasks` |
+| Image | Celle que publie le CD sur GHCR, désignée par son digest |
+| Réplicas | 0 au minimum : l'application s'arrête quand personne ne l'utilise et redémarre à la première requête |
+| Accès | HTTPS sur l'URL fournie par Azure, limité à mon adresse IP |
+
+Container Apps exécute telle quelle l'image du CD, fournit l'URL et le certificat HTTPS, et filtre les accès par adresse IP sans composant supplémentaire. Une machine virtuelle aurait aussi fonctionné, mais elle demande d'administrer un système complet et reste allumée en permanence.
+
+```mermaid
+flowchart LR
+    GHA["GitHub Actions<br/>azure.yml<br/>environnement azure"]
+    ENTRA["Microsoft Entra ID<br/>identité id-github-vincitasks"]
+    subgraph AZ["Azure : groupe rg-vincitasks"]
+        ACA["Container Apps<br/>vincitasks"]
+    end
+    GHCR[("GHCR<br/>image versionnée")]
+    MOI["Mon poste"]
+    AUTRE["Autre réseau"]
+    GHA -->|"1. jeton OIDC"| ENTRA
+    ENTRA -->|"2. accès limité au groupe"| GHA
+    GHA -->|"3. image par digest"| ACA
+    ACA -->|"4. tire l'image"| GHCR
+    GHA -->|"5. test de fumée"| ACA
+    MOI -->|"HTTPS, IP autorisée"| ACA
+    AUTRE -.-x|"refusé"| ACA
+```
+
+![Application vincitasks dans le portail Azure](docs/captures/bonus-azure-portail.png)
+
+*① groupe de ressources dédié, application en cours d'exécution, région France Central, abonnement Azure for Students (identifiant d'abonnement masqué) · ② URL de l'application · ③ environnement `cae-vincitasks`, de type Express*
+
+### Sécurité : accès réseau et identité du pipeline
+
+> [!WARNING]
+> VinciTasks contient des failles laissées exprès pour les jours 3 et 4 : une recherche construite par concaténation SQL (`GET /tasks/search`) et un `yaml.load` non sécurisé (`POST /tasks/import`) qui permet d'exécuter du code à distance. Ouverte sur Internet, l'application serait exploitable par n'importe qui.
+
+**Accès réseau.** Une règle d'accès autorise uniquement mon adresse IP. Dès qu'une règle d'autorisation existe, Container Apps refuse toutes les autres adresses. Je l'ai vérifié depuis un autre réseau : en 4G, le téléphone reçoit « denied by IP access control », alors que mon poste obtient une réponse normale. Si je travaille depuis un autre réseau, mon adresse change et la règle `mon-poste` doit être mise à jour.
+
+**Connexion sans mot de passe (OIDC).** À chaque exécution, GitHub remet au job un jeton signé, de courte durée, qui indique d'où il vient : le dépôt et l'environnement. Azure ne l'accepte que s'il correspond exactement à l'identité fédérée enregistrée sur l'identité managée `id-github-vincitasks` : dépôt `ERM-ops/vincitasks`, environnement `azure`. Un autre dépôt, ou un job hors de cet environnement, n'obtient aucun accès.
+
+**Droits limités.** L'identité a le rôle Contributeur sur le seul groupe `rg-vincitasks` : même détourné, cet accès ne s'étend pas au reste de l'abonnement. Côté GitHub, les permissions sont retirées au niveau du workflow (`permissions: {}`), puis limitées pour le job à `contents: read`, `packages: read` et `id-token: write`. Ce dernier droit sert uniquement à demander le jeton OIDC.
+
+| Valeurs stockées dans GitHub | Nature | Emplacement |
+|---|---|---|
+| `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Identifiants, pas des mots de passe | Secrets de l'environnement `azure` : masqués dans les logs et lisibles seulement par un job de cet environnement |
+
+### Workflow de déploiement `azure.yml`
+
+Ajouté par la PR #19. Il se lance à la main depuis l'onglet Actions, avec la version à déployer en entrée.
+
+1. Il vérifie que la version est au format `X.Y.Z`, comme le retour arrière. Aucun texte arbitraire ne peut donc atteindre une commande.
+2. Il attend mon approbation : le job tourne dans l'environnement `azure`, qui exige un relecteur (ERM-ops) et n'accepte que la branche `main`.
+3. Il retrouve le digest de `ghcr.io/erm-ops/vincitasks:<version>`, avec un échec explicite si cette version n'existe pas.
+4. Il se connecte à Azure par OIDC, puis met à jour l'application avec l'image désignée par ce digest. Azure reçoit exactement l'image passée en recette et en production.
+5. Il autorise temporairement l'adresse IP du runner. Sans cela, le test de fumée serait refusé comme n'importe quel visiteur.
+6. Il interroge `/health` toutes les 5 s, 30 fois au plus, jusqu'à lire la version attendue. Cette marge couvre le démarrage à froid quand aucun réplica ne tournait.
+7. Il écrit le résumé du déploiement, puis retire l'adresse du runner, même si une étape précédente a échoué (`if: always()`).
+
+![Résumé du premier déploiement réussi sur Azure](docs/captures/bonus-azure-resume.png)
+
+*① exécution n°1 relancée après correction, réussie en 1 min 38 s · ② version déployée : 1.1.0 · ③ image désignée par son digest · ④ URL de l'application, accès limité aux IP autorisées*
+
+### De l'API à l'interface web : v1.2.0 puis v1.3.0
+
+À la première ouverture de l'URL, l'application répondait « Not Found ». C'est normal pour cette API : elle n'avait pas de route `/`, seulement `/health` et `/tasks`. Deux versions ont suivi :
+
+| Version | PR | Changement |
+|---|---|---|
+| 1.2.0 | #20 | `GET /` renvoie le nom de l'application, sa version et la liste de ses routes, en JSON. |
+| 1.3.0 | #22 | `GET /` affiche une page web pour gérer les tâches : ajout, filtre par priorité, passage à « terminée ». Le JSON reste disponible sur `GET /api`. |
+
+Choix faits pour ne rien casser :
+- **Une adresse, deux réponses.** Un navigateur indique dans l'en-tête `Accept` qu'il préfère du HTML : il reçoit la page. Un client d'API (`curl`, script, test) reçoit le même JSON qu'en 1.2.0. Flask choisit avec `request.accept_mimetypes.best_match`, et le JSON est la réponse par défaut.
+- **En-tête `Vary: Accept`.** Il signale aux caches que la réponse dépend de l'en-tête `Accept`. Un proxy ne servira donc pas la page HTML à un client qui attend du JSON.
+- **Pas d'injection de code dans la page.** Le JavaScript insère les titres de tâches avec `textContent`, jamais avec `innerHTML`. Un titre comme `<script>alert(1)</script>` s'affiche tel quel et ne s'exécute pas : c'est la protection contre le XSS (injection de script dans une page).
+- **Aucune dépendance ajoutée.** Flask sert déjà les gabarits HTML et les fichiers statiques ; le JavaScript n'utilise aucun framework.
+- **Tests.** Quatre tests remplacent celui de la page d'accueil : JSON pour un client d'API (sans en-tête `Accept`, avec `*/*` et avec `application/json`), HTML et en-tête `Vary` pour un navigateur, fichiers statiques servis, route `/api`. Le projet compte maintenant 16 tests.
+
+Les deux versions sont des incréments mineurs : chacune ajoute une fonctionnalité, et un client d'API existant obtient toujours les mêmes réponses.
+
+### Parcours complet de la v1.3.0
+
+La v1.3.0 a suivi toute la chaîne, du poste de travail jusqu'à Azure. Heures relevées dans GitHub Actions, le 02/12 :
+
+| Heure | Étape | Durée |
+|---|---|---|
+| Avant le commit | Lint, 16 tests et vérification de l'interface en local | – |
+| 10:54:57 | Ouverture de la PR #22 | – |
+| 10:55:02 | CI : lint, puis tests Python 3.11 et 3.12 | 28 s |
+| 10:55:45 | Fusion dans `main` par merge commit | – |
+| 10:55:48 | CD sur `main` : image, recette, production après approbation | 1 min 27 s |
+| 10:58:16 | CD du tag `v1.3.0` : image, recette, production après approbation, release | 3 min 36 s |
+| 11:06:04 | Déploiement Azure n°5 : approbation, puis job | 2 min 11 s, dont 66 s de job |
+| 11:08:15 | v1.3.0 en ligne sur Azure | – |
+
+Il s'écoule 13 minutes entre l'ouverture de la PR et la mise en ligne sur Azure. Les jobs eux-mêmes totalisent moins de 5 minutes. Le reste correspond aux étapes humaines : trois approbations, la pose du tag, le lancement du déploiement Azure et les captures prises en chemin. Comme pour le retour arrière du jour 2, c'est là que se joue la durée.
+
+**Avant le commit : vérification en local.**
+
+![Lint et tests en local avant le commit](docs/captures/bonus-tests-locaux.png)
+
+*① branche `feat/interface-web` · ② fichiers modifiés, pas encore commités · ③ ruff : aucune erreur · ④ 16 tests réussis*
+
+![Interface web en local avant le commit](docs/captures/bonus-interface-locale.png)
+
+*① serveur Flask local · ② version passée au lancement : 1.3.0-local · ③ trois priorités et une tâche terminée · ④ titre `<script>alert(1)</script>` affiché comme du texte, sans exécution*
+
+**Release publiée par le pipeline.**
+
+![Release v1.3.0](docs/captures/bonus-release-v1.3.0.png)
+
+*① release `v1.3.0`, marquée comme la plus récente · ② publiée par github-actions sur le commit de fusion `21d6b9d` · ③ notes générées : PR #21 et #22*
+
+**Déploiement sur Azure, après approbation.**
+
+![Approbation du déploiement Azure de la v1.3.0](docs/captures/bonus-azure-approbation.png)
+
+*① déploiement Azure n°5, lancé à la main sur `main` (commit `21d6b9d`) · ② environnement `azure` : relecture d'ERM-ops requise · ③ approbation avant tout accès à Azure*
+
+**Résultat en ligne.**
+
+![Interface web de la v1.3.0 sur Azure](docs/captures/bonus-interface-web.png)
+
+*① URL de l'application sur Azure Container Apps · ② version 1.3.0, celle du tag · ③ tâches créées depuis l'interface*
+
+### Un test de fumée plus lisible (PR #21)
+
+Le test de fumée du CD réussissait, mais son log se terminait par une erreur : `curl: (56) Recv failure: Connection reset by peer`. Cette ligne venait de la première tentative, lancée pendant le démarrage du conteneur ; la tentative suivante réussissait sans rien afficher. À la lecture, on croyait à un échec. Le script affiche désormais chaque tentative et le résultat final.
+
+![Avant : log du test de fumée de la PR #20](docs/captures/bonus-smoke-test-avant.png)
+
+*Avant. ① étape réussie · ② seule trace affichée : une erreur `curl`, sans message de réussite*
+
+![Après : log du test de fumée de la PR #21](docs/captures/bonus-smoke-test-lisible.png)
+
+*Après. ① étape réussie · ② tentative 1 : l'application démarre encore ; tentative 2 : version vérifiée*
+
+### Difficultés rencontrées
+
+- **Nom de secret refusé.** J'avais saisi `$CLIENT_ID` comme nom. GitHub n'accepte que des lettres, des chiffres et `_`, sans chiffre en première position. Les trois secrets ont été nommés `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` et `AZURE_SUBSCRIPTION_ID`.
+- **Connexion OIDC refusée (`AADSTS700213`).** Azure ne trouvait aucune identité fédérée correspondant au jeton présenté : une valeur provisoire était restée à la place du sujet exact. Le message d'erreur donne ce sujet. Pour ce dépôt, GitHub y inclut les identifiants numériques du compte et du dépôt (`repo:ERM-ops@251185879/vincitasks@1477725961:environment:azure`), et non la forme courte `repo:ERM-ops/vincitasks:environment:azure`. Après correction de l'identité fédérée, la même exécution, relancée, a réussi.
+- **Pas de demande d'approbation.** Le premier déploiement réussi a démarré sans attendre ma validation : la case « Required reviewers » de l'environnement `azure` n'était pas cochée. C'est la même erreur qu'au jour 2. Depuis, je vérifie une protection en la déclenchant, et plus seulement en relisant sa configuration.
+- **« Not Found » en local avec le nouveau code.** Un ancien conteneur `vincitasks:1.1.0` écoutait encore sur le port 8000 et répondait à la place du serveur Flask. `docker ps` l'a montré, et `docker rm -f` l'a supprimé.
+- **Tag `v1.3.0` non annoté.** Les tags précédents ont été créés avec `git tag -a`, celui-ci avec `git tag`. Le pipeline et la release fonctionnent de la même façon ; le recréer aurait relancé le CD sur une release déjà publiée. Je garde `git tag -a` pour les prochaines versions.
+
+![Échec de la connexion OIDC lors de la première exécution](docs/captures/bonus-azure-oidc-erreur.png)
+
+*① première exécution en échec après 22 s · ② `AADSTS700213` : aucune identité fédérée ne correspond au sujet présenté par GitHub*
+
+### Limites et suites possibles
+
+| Limite | Conséquence | Suite possible |
+|---|---|---|
+| Base SQLite dans `/tmp`, à l'intérieur du conteneur | Données perdues à chaque redémarrage, nouvelle révision ou arrêt faute de trafic | Base managée, par exemple Azure Database for PostgreSQL |
+| Adresse IP du runner autorisée pendant le test de fumée | Cette adresse appartient à GitHub et peut être attribuée à une autre machine après le job ; le `\|\| true` du retrait masquerait un échec | Vérifier en fin de job que la règle `runner-github` a disparu |
+| Déploiement Azure séparé du CD | La production du TP et Azure peuvent servir des versions différentes | Appeler ce déploiement à la fin du CD, pour les tags de version |
+| `docker/login-action@v3` sur Node.js 20 | Avertissement à chaque exécution, comme pour les actions du jour 1 | Passer à la version majeure suivante |
+
+### Ce que je retiens
+
+- Un hébergement réel pose des questions que la simulation du TP 2B évite : comment le pipeline s'authentifie, avec quels droits, et qui peut joindre l'application.
+- Avec OIDC, il n'y a plus de mot de passe à stocker ni à renouveler. La sécurité dépend alors de la précision de l'identité fédérée : un sujet trop large ouvrirait l'accès à d'autres dépôts ou environnements.
+- Une application qui contient des failles connues ne s'expose pas, même pour une démonstration. La restriction a été vérifiée depuis un autre réseau.
+- La négociation de contenu a permis de changer ce que voit un navigateur sur `/` sans modifier la réponse de l'API.
+- Sur la v1.3.0, moins de 5 des 13 minutes entre la PR et la mise en ligne sont du temps machine. Le contrôle humain sur chaque mise en production a un coût, et c'est sur lui qu'il faudrait agir pour livrer plus vite.
