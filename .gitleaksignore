@@ -1,0 +1,6 @@
+# Empreintes gitleaks acceptées, une par ligne, au format commit:fichier:règle:ligne.
+# N'y ajouter qu'un secret déjà révoqué, avec la date de révocation.
+#
+# Clé secrète de stockage écrite dans app/config.py au premier commit du dépôt.
+# Retirée du code par la PR #24, révoquée le 2026-12-02 (révocation simulée dans le cadre du TP 3A).
+33c4146d36aca3d83c85ae0cd8f3eeab1f1ba322:app/config.py:generic-api-key:10

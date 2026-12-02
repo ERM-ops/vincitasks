@@ -26,11 +26,12 @@ jobs:
       contents: read        # lire le dépôt et son historique
       pull-requests: read   # lister les commits d'une PR (API GitHub)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0    # tout l'historique, pas seulement le dernier commit
+          persist-credentials: false  # le jeton n'est pas conservé dans .git/config
 
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Même version qu'en local et dans le hook pre-commit
