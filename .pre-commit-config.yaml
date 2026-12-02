@@ -1,0 +1,8 @@
+# Contrôles exécutés sur le poste avant chaque commit.
+# Installation, une fois par clone : pip install -r requirements-dev.txt puis pre-commit install
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      # Analyse les fichiers indexés (git add) et refuse le commit si un secret est détecté
+      - id: gitleaks
