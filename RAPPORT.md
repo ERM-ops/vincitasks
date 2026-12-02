@@ -30,16 +30,18 @@ Le jour 3 (partie A) applique au dépôt la PSSI du RSSI. Trois secrets ont ét�
 
 La partie B ajoute au pipeline l'analyse du code, des dépendances et de l'image, et un inventaire des composants (SBOM). Ces contrôles sont obligatoires avant toute fusion. Sur le code actuel, ils échouent, comme attendu : 3 anomalies dans le code, 13 vulnérabilités dans les dépendances et 1 vulnérabilité haute dans l'image. Ils montrent aussi une faille du processus : le déploiement continu publie l'image sans attendre son analyse.
 
+La partie C corrige ces problèmes. Chaque faille du code a son test de non-régression, écrit avant la correction. Les dépendances et l'image sont à jour, et les 7 contrôles obligatoires sont verts. Une matrice de conformité confronte chaque règle de la PSSI au pipeline : il reste à ajouter des tests dynamiques (R9) et à empêcher la publication d'une image avant son analyse (R5).
+
 ### Chiffres clés
 
 | Mesure | Valeur |
 |---|---|
 | Push direct sur `main` | Refusé, administrateur compris |
-| Pull Requests | 29, dont 28 fusionnées (la PR #11 a été fermée exprès : c'était la preuve du blocage), plus 12 PR de Dependabot bloquées par les contrôles de sécurité |
-| Tests automatisés | 16, exécutés sur Python 3.11 et 3.12 à chaque PR |
+| Pull Requests | 30, dont 29 fusionnées (la PR #11 a été fermée exprès : c'était la preuve du blocage), plus 12 PR de Dependabot : 4 fermées par Dependabot après les mises à jour du TP 3C, 8 en attente de revue |
+| Tests automatisés | 21, dont 5 tests de non-régression de sécurité, exécutés sur Python 3.11 et 3.12 à chaque PR |
 | Secrets écrits dans le code | 0 : 3 retirés au jour 3, contrôle à chaque commit et à chaque PR |
 | Checks obligatoires avant fusion | 7 : lint, tests Python 3.11 et 3.12, secrets, Bandit, dépendances, image |
-| Problèmes trouvés par le pipeline de sécurité | 3 anomalies dans le code (Bandit, confirmées par Semgrep), 13 vulnérabilités dans 4 dépendances, 1 vulnérabilité haute dans l'image |
+| Problèmes trouvés par le pipeline de sécurité | 3 anomalies dans le code (Bandit, confirmées par Semgrep), 13 vulnérabilités dans 4 dépendances, 1 vulnérabilité haute dans l'image. Tous corrigés au TP 3C. |
 | Délai entre un push et la détection d'un test cassé | Environ 13 s |
 | Taille de l'image | 196 Mo sur base slim, contre 1,62 Go avec l'image Python complète |
 | Temps de restauration mesuré | 59 s, approbation comprise |
@@ -83,6 +85,7 @@ flowchart TB
 | `rendu-jour1-complet` | 01/12 | Jour 1 complet, avec les étapes 12 et 13 du TP 1C. |
 | `rendu-jour2` | 01/12 | Jour 2 complet : conteneurisation, déploiement continu, release et retour arrière. |
 | `rendu-jour3a` | 02/12 | Jour 3, partie A : secrets retirés du code, détection gitleaks, workflows durcis, Dependabot. |
+| `rendu-jour3` | 02/12 | Jour 3 complet : pipeline de sécurité, failles corrigées avec leurs tests, matrice de conformité PSSI. |
 
 Les PR #19 à #22, postérieures au tag `rendu-jour2`, ajoutent un déploiement réel sur Azure et une interface web, hors sujet : voir [Au-delà du sujet](#au-delà-du-sujet--déploiement-réel-sur-azure).
 
@@ -505,7 +508,7 @@ Une surveillance avec alertes sur `/health` et sur le taux d'erreurs réduirait 
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
-Le RSSI a publié une PSSI applicable aux développements (annexe A du sujet) et soupçonne la présence de secrets et de vulnérabilités dans le code. La partie A vise à le vérifier, puis à faire appliquer automatiquement les règles sur les secrets (R1) et sur le moindre privilège (R7) par le pipeline. La partie B étend le contrôle au code, aux dépendances et à l'image (R3 à R6), et rend ces analyses bloquantes.
+Le RSSI a publié une PSSI applicable aux développements (annexe A du sujet) et soupçonne la présence de secrets et de vulnérabilités dans le code. La partie A vise à le vérifier, puis à faire appliquer automatiquement les règles sur les secrets (R1) et sur le moindre privilège (R7) par le pipeline. La partie B étend le contrôle au code, aux dépendances et à l'image (R3 à R6), et rend ces analyses bloquantes. La partie C corrige les problèmes trouvés, ajoute des tests de non-régression et dresse la matrice de conformité.
 
 ### TP 3A – Synthèse et couverture de la PSSI
 
@@ -1041,6 +1044,170 @@ Les 6 résultats Semgrep apparaissent comme alertes ouvertes sur `main`. Ils ont
 - Un check obligatoire protège la branche, pas la production : le CD doit attendre l'analyse.
 - L'épinglage par SHA a une raison concrète : en mars 2026, un scanner de sécurité a lui-même servi à voler des secrets.
 - Deux outils SAST qui se recoupent donnent plus de confiance dans un résultat, et Semgrep, qui suit la donnée, en explique mieux la gravité.
+
+### TP 3C – Synthèse
+
+| Étape | Pull Request | Résultat |
+|---|---|---|
+| 9. Corriger le code | #43 | 3 failles corrigées. 5 tests de sécurité ajoutés, écrits avant la correction : 4 échouaient sur l'ancien code, tous passent sur le nouveau. |
+| 10. Dépendances | #43 | 4 paquets mis à jour. pip-audit ne trouve plus aucune vulnérabilité. |
+| Image | #43 | Correctifs de sécurité Debian appliqués à la construction : l'analyse de l'image ne trouve plus rien. |
+| 11. Exception | #43 | `.trivyignore` documenté. Aucune exception réelle n'a été nécessaire. |
+| 12. Matrice PSSI | – | Les 10 règles, avec contrôle, emplacement, preuve et limite. R9 n'est pas couverte. |
+
+Les 7 checks obligatoires de la PR #43 sont verts. Après sa fusion, les 6 alertes Code scanning sont fermées et l'image corrigée remplace en production celle qui contenait la faille de `libzstd1`.
+
+### TP 3C – Étape 9 : corriger le code, test d'abord
+
+Méthode : les tests sont écrits et commités avant la correction. L'historique de la PR #43 en garde la trace :
+
+| Commit | Contenu | Tests de sécurité |
+|---|---|---|
+| `dc8dcae` | `tests/test_security.py` seul | 4 échecs, 1 réussite |
+| `3345e9b` | Correction du code | 5 réussites |
+| `c8465da` | Dépendances, image, exception, Dependabot | 5 réussites |
+
+| Faille | Test de non-régression | Résultat sur l'ancien code | Correction |
+|---|---|---|---|
+| Injection SQL dans `/tasks/search` (B608) | `test_recherche_injection_sql_ne_renvoie_rien` : `?q=' OR '1'='1` ne doit renvoyer aucune tâche | Toutes les tâches sont renvoyées | Requête paramétrée |
+| Même faille, effet de bord | `test_recherche_avec_apostrophe` : chercher « l'audit » doit trouver la tâche | Erreur SQL : l'apostrophe ferme la chaîne | Requête paramétrée |
+| `yaml.load` non sûr dans `/tasks/import` (B506) | `test_import_yaml_refuse_les_objets_python` : un document `!!python/object/apply:os.system` doit être refusé (400) | Commande exécutée, réponse 201 | `yaml.safe_load`, réponse 400 si le document est refusé ou n'est pas une liste |
+| Serveur de développement exposé (B104) | `test_serveur_de_developpement_sans_debug_ni_ecoute_globale` : ni `debug=True`, ni écoute sur toutes les interfaces | `0.0.0.0` et `debug=True` | `127.0.0.1` et `debug=False` |
+
+Le cinquième test, `test_import_yaml_liste_de_taches`, vérifie que l'import d'une liste YAML ordinaire fonctionne toujours : il passe avant et après la correction.
+
+Le test du serveur intercepte `Flask.run` au lieu de lancer le serveur : il exécute `wsgi.py` comme un script et vérifie les paramètres reçus.
+
+Les deux corrections principales :
+
+```python
+# Avant : la saisie est collée dans le texte de la requête
+query = "SELECT * FROM tasks WHERE title LIKE '%" + q + "%'"
+rows = get_db().execute(query).fetchall()
+
+# Après : la saisie est transmise comme une valeur, jamais interprétée comme du SQL
+rows = get_db().execute(
+    "SELECT * FROM tasks WHERE title LIKE ? ORDER BY id", (f"%{q}%",)
+).fetchall()
+```
+
+```python
+# Avant : yaml.Loader peut construire n'importe quel objet Python, donc exécuter une commande
+data = yaml.load(request.get_data(as_text=True), Loader=yaml.Loader)
+
+# Après : safe_load ne construit que des types simples ; un document refusé renvoie 400
+try:
+    data = yaml.safe_load(request.get_data(as_text=True))
+except yaml.YAMLError:
+    return jsonify(error="Document YAML invalide ou non autorisé"), 400
+```
+
+![Tests de sécurité avant correction : 4 échecs](docs/captures/j3c-tests-echec.png)
+
+*① tests de sécurité lancés sur l'ancien code · ② l'import d'un document piégé est accepté (201 au lieu de 400) · ③ le serveur de développement tourne avec `debug=True` · ④ 4 tests en échec, dont l'erreur SQL provoquée par une simple apostrophe*
+
+![Tests après correction : 21 réussis en CI](docs/captures/j3c-tests-succes.png)
+
+*① tests lancés par la CI sur la PR #43 · ② 21 tests : 16 existants, 5 de sécurité · ③ les 5 tests de sécurité passent · ④ 21 réussis*
+
+Bandit ne signale plus aucune anomalie, et Semgrep a fermé ses alertes sur `routes.py` et `wsgi.py`.
+
+### TP 3C – Étape 10 : mettre à jour les dépendances
+
+| Paquet | Avant | Après | Vulnérabilités corrigées |
+|---|---|---|---|
+| Flask | 3.0.3 | 3.1.3 | 1 |
+| Werkzeug | 3.0.3 | 3.1.9 | 6 |
+| Jinja2 | 3.1.4 | 3.1.6 | 3 |
+| requests | 2.31.0 | 2.34.2 | 3 |
+
+Choix faits :
+- **Les dernières versions publiées**, celles que proposait Dependabot. Flask et Werkzeug sont mis à jour ensemble : c'est ce qui bloquait la PR Dependabot de Flask au TP 3A.
+- **gunicorn reste en 22.0.0.** Aucun outil ne le signale, et j'ai vérifié que sa faille connue la plus récente (CVE-2024-6827) concerne les versions antérieures à la 22.0.0.
+- **PyYAML reste en 6.0.2.** Aucune vulnérabilité connue : sa mise à jour reste dans la PR Dependabot #37, à traiter à part.
+
+Les 21 tests passent avec les nouvelles versions, sur Python 3.11 et 3.12 en CI. Dependabot a fermé de lui-même ses PR devenues inutiles : Flask (#39), Werkzeug (#38) et requests (#36). Il a aussi fermé la PR #28 (image Python 3.15), avec le message « python is up-to-date now ».
+
+![pip-audit : aucune vulnérabilité](docs/captures/j3c-pip-audit.png)
+
+*① pip-audit sur les nouvelles versions : aucune vulnérabilité connue · ② l'analyse Trivy du dépôt est verte elle aussi*
+
+**L'image.** La faille de `libzstd1` vient de l'image de base `python:3.12-slim`, pas encore reconstruite avec le correctif publié par Debian (DSA-6657-1). Le Dockerfile applique donc les mises à jour de sécurité Debian dans l'image finale :
+
+```dockerfile
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+```
+
+![Analyse de l'image corrigée : aucune vulnérabilité haute ou critique](docs/captures/j3c-trivy-image.png)
+
+*① système de l'image : Debian 13.8 · ② paquets Debian : 0 vulnérabilité haute ou critique · ③ bibliothèques Python : 0*
+
+### TP 3C – Étape 11 : documenter une exception
+
+Après les corrections, aucune vulnérabilité haute ou critique ne reste sans correctif : aucune exception réelle n'est nécessaire. Le fichier `.trivyignore` documente donc le format avec une exception fictive, sans effet, puisque son identifiant n'existe pas :
+
+```text
+# Exception FICTIVE, pour montrer le format. L'identifiant n'existe pas : la ligne n'a aucun effet.
+#   Identifiant   : CVE-0000-0000
+#   Composant     : libexemple1, paquet Debian de l'image de base python:3.12-slim
+#   Justification : aucun correctif publié par Debian ; la fonction vulnérable (décompression
+#                   d'archives) n'est jamais appelée par VinciTasks ; la vulnérabilité est
+#                   réexaminée par l'analyse planifiée de chaque lundi.
+#   Validé par    : RSSI VinciTasks (validation fictive, TP 3C)
+#   Ouverte le    : 2026-12-02
+#   Expire le     : 2027-01-01 (30 jours)
+CVE-0000-0000 exp:2027-01-01
+```
+
+L'option `exp:` est appliquée par Trivy lui-même : passé la date, la ligne est ignorée et la vulnérabilité redevient bloquante. La limite de 30 jours de la règle R8 ne dépend donc pas d'un rappel manuel.
+
+### TP 3C – Résultat : un pipeline vert
+
+![PR #43 : les 9 checks sont verts](docs/captures/j3c-pr-verte.png)
+
+*① les tests avant la correction, puis la correction, puis les dépendances · ② tous les checks sont verts · ③ les 7 checks obligatoires · ④ fusion autorisée*
+
+![Code scanning : les 6 alertes sont fermées](docs/captures/j3c-code-scanning-ferme.png)
+
+*① plus aucune alerte ouverte sur `main` · ② les 6 alertes Semgrep sont fermées comme corrigées (« closed as fixed »)*
+
+Le délai `cooldown` de 7 jours ajouté à `dependabot.yml` ferme les trois alertes Semgrep restantes. Une nouvelle version n'est proposée qu'une semaine après sa publication, le temps qu'une version piégée soit repérée et retirée. Les mises à jour de sécurité ne sont pas retardées.
+
+### TP 3C – Étape 12 : matrice de conformité PSSI
+
+| Règle | Contrôle automatisé | Où dans le pipeline | Preuve produite | Limite ou risque résiduel |
+|---|---|---|---|---|
+| **R1** – Aucun secret dans le code ni l'historique, révocation sous 24 h | gitleaks, et Push protection de GitHub | Hook pre-commit sur le poste ; job `secrets` à chaque PR et push (nouveaux commits) ; analyse de tout l'historique chaque lundi et à la demande ; refus du push par GitHub | Check obligatoire, rapport SARIF archivé en artefact, refus du commit en local | La valeur révoquée reste dans l'historique (choix argumenté au TP 3A). gitleaks ne voit pas tout : il a manqué l'identifiant de la ligne 9. La révocation sous 24 h reste une action humaine. |
+| **R2** – Revue par une personne distincte, approbation tracée | PR obligatoire, checks obligatoires, approbation des environnements `production` et `azure` | Ruleset `protection-main`, jobs de déploiement du CD | Historique des PR et des approbations dans Actions | **Non couverte** pour la revue par une autre personne : projet individuel, « Prevent self-review » désactivé. Dérogation en cours (R8). Proposition : un second relecteur, une approbation exigée dans le ruleset, « Prevent self-review » activé. |
+| **R3** – Aucune vulnérabilité haute ou critique corrigeable en production | pip-audit (toute vulnérabilité connue) ; Trivy sur les fichiers et sur l'image (haute ou critique, avec correctif) | Jobs `sca` et `image` à chaque PR, push sur `main` et chaque lundi ; checks obligatoires | Journaux des jobs, captures du TP 3B (échec) et du TP 3C (succès) | Les checks bloquent les PR, pas le CD : au TP 3B, une image vulnérable est partie en production. Les failles sans correctif ne sont pas signalées. Une image déjà en production n'est réanalysée qu'à la construction suivante. |
+| **R4** – Analyse à chaque modification, bloquante dès « moyenne » | Bandit, bloquant dès la sévérité moyenne ; Semgrep, en rapport | Jobs `bandit` et `sast` à chaque PR et push ; Bandit en check obligatoire | Journaux, alertes Code scanning, tests de non-régression | Semgrep ne bloque pas : une anomalie qu'il serait seul à voir passerait. Bandit ne lit que le Python, pas le JavaScript ni les gabarits HTML. |
+| **R5** – Image minimale, non root, analysée avant publication | Trivy sur l'image ; image `slim`, utilisateur non root et correctifs Debian dans le Dockerfile | Job `image` ; Dockerfile | Journaux Trivy, Dockerfile | **Partielle.** L'analyse ne conditionne pas la publication par le CD. Le cache de build du CD peut réutiliser une couche `apt-get upgrade` plus ancienne que l'image analysée. L'image de base est fixée par tag, pas par digest. Proposition : analyser l'image dans le CD avant de la publier. |
+| **R6** – SBOM pour chaque version livrée | SBOM CycloneDX produit par Trivy | Job `image` | Artefact `sbom-cyclonedx`, conservé 90 jours | **Partielle.** Le SBOM est lié à une exécution, pas à une version, et il est effacé après 90 jours. Proposition : le produire dans le CD au moment du tag et le joindre à la release. |
+| **R7** – Moindre privilège, secrets dans un coffre | `permissions: {}` puis droits par job, `persist-credentials: false`, actions épinglées par SHA, connexion OIDC à Azure, secrets d'environnement | Tous les workflows ; environnements GitHub | Fichiers des workflows, droits du jeton affichés dans chaque journal | Rien n'empêche un futur workflow non durci : l'option « Require actions to be pinned » n'est pas activée. Les secrets sont dans GitHub, pas dans un coffre dédié comme Azure Key Vault. |
+| **R8** – Dérogations justifiées, validées, 30 jours au plus | Expiration automatique des exceptions Trivy (`exp:`) | `.trivyignore`, lu par les jobs `sca` et `image` ; `.gitleaksignore` | Fichiers versionnés et revus en PR, dérogation R2 dans ce rapport | La validation par le RSSI n'est pas tracée par un outil. L'entrée de `.gitleaksignore` n'expire pas : le secret est révoqué, l'exception est définitive. |
+| **R9** – Tests de sécurité dynamiques en recette | Aucun | – | – | **Non couverte.** Proposition : un job DAST (OWASP ZAP en mode baseline) contre la recette, dans le CD, bloquant avant l'approbation de la production (jour 4). |
+| **R10** – Journaux et preuves conservés 90 jours | Rétention réglée à 90 jours | Réglage du dépôt ; artefacts (SBOM, rapports JUnit, SARIF gitleaks) | Réglage du dépôt (capture du TP 3A), artefacts | 90 jours est aussi le maximum proposé : au-delà, il faut exporter les preuves. Celles qui sont versionnées dans ce rapport restent. |
+
+Les règles non couvertes ou partielles conduisent à trois actions prioritaires :
+1. **Conditionner la publication à l'analyse (R3, R5, R6).** Lancer Trivy et produire le SBOM dans le job `image` du CD, avant `docker push`, et joindre le SBOM à chaque release.
+2. **Ajouter le DAST (R9).** ZAP contre la recette, avant l'approbation de la production.
+3. **Clore la dérogation R2.** Un second relecteur et « Prevent self-review » dès que le projet n'est plus individuel.
+
+### Difficultés rencontrées (TP 3C)
+
+- **Tester un réglage de serveur sans lancer le serveur.** Le test remplace `Flask.run` par une fonction qui enregistre ses paramètres, puis exécute `wsgi.py` comme un script.
+- **Un correctif qui n'est pas dans l'image de base.** Debian avait corrigé `libzstd1`, mais l'image `python:3.12-slim` n'avait pas encore été reconstruite. Changer de version de Python n'aurait rien changé : il fallait appliquer les mises à jour de sécurité dans le Dockerfile.
+- **Une alerte que je croyais réelle.** Je pensais gunicorn 22.0.0 concerné par CVE-2024-6827. L'avis de sécurité montre que la faille s'arrête à la version 21 : les outils avaient raison.
+- **Tout corriger dans une seule PR.** Les trois checks étaient indépendants : il fallait les rendre verts ensemble, sinon la PR restait bloquée.
+
+### Ce que je retiens (TP 3C)
+
+- Écrire le test avant la correction prouve deux choses : la faille existait, et elle est corrigée. Sans l'échec initial, un test vert ne démontre rien.
+- La correction d'une injection SQL tient en une ligne, la requête paramétrée. Elle corrige aussi une panne : une apostrophe suffisait à provoquer une erreur.
+- Mettre à jour vers les versions corrigées coûte souvent moins cher qu'une exception. L'exception reste pour ce qui n'a pas de correctif, avec une date de fin appliquée par l'outil.
+- Une matrice de conformité sert surtout à voir ce qui manque : ici, la publication sans analyse préalable et l'absence de tests dynamiques.
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
 
