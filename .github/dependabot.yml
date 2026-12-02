@@ -1,5 +1,7 @@
 # Dependabot : propose chaque semaine, par Pull Request, les mises à jour des dépendances.
 # Les PR passent par la CI et les checks obligatoires comme toute autre modification.
+# cooldown : une nouvelle version n'est proposée que 7 jours après sa publication, le temps qu'une
+# version piégée soit repérée et retirée. Ce délai ne s'applique pas aux mises à jour de sécurité.
 version: 2
 updates:
   # Paquets Python (requirements.txt et requirements-dev.txt)
@@ -11,6 +13,8 @@ updates:
       time: "07:00"
       timezone: "Europe/Paris"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "build"
       prefix-development: "build"
@@ -25,6 +29,8 @@ updates:
       time: "07:00"
       timezone: "Europe/Paris"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "ci"
       include: "scope"
@@ -38,6 +44,8 @@ updates:
       time: "07:00"
       timezone: "Europe/Paris"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "build"
       include: "scope"

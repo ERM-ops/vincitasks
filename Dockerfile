@@ -7,6 +7,12 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 # Etape 2 (image finale) : Python, les dependances deja installees et le code, rien d'autre
 FROM python:3.12-slim
 
+# Correctifs de securite Debian publies apres la construction de l'image de base
+# (exemple : CVE-2026-124851 sur libzstd1, corrigee par DSA-6657-1). Regles R3 et R5.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV VINCITASKS_DB=/tmp/vincitasks.db \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

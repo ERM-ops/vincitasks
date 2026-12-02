@@ -1,0 +1,21 @@
+# Exceptions aux analyses Trivy (job sca et job image de security.yml).
+# Règle R8 de la PSSI : toute dérogation est justifiée, validée par le RSSI et limitée à 30 jours.
+#
+# Format : un bloc de commentaires par exception, puis une ligne « <identifiant> exp:<AAAA-MM-JJ> ».
+# Trivy applique l'option exp: lui-même : passé cette date, la ligne est ignorée et la
+# vulnérabilité redevient bloquante. Une exception ne peut donc pas être oubliée.
+#
+# État au 2026-12-02 : aucune exception réelle. La seule vulnérabilité haute détectée au TP 3B
+# (CVE-2026-124851, libzstd1) avait un correctif, appliqué dans le Dockerfile.
+#
+# ---------------------------------------------------------------------------------------------
+# Exception FICTIVE, pour montrer le format. L'identifiant n'existe pas : la ligne n'a aucun effet.
+#   Identifiant   : CVE-0000-0000
+#   Composant     : libexemple1, paquet Debian de l'image de base python:3.12-slim
+#   Justification : aucun correctif publié par Debian ; la fonction vulnérable (décompression
+#                   d'archives) n'est jamais appelée par VinciTasks ; la vulnérabilité est
+#                   réexaminée par l'analyse planifiée de chaque lundi.
+#   Validé par    : RSSI VinciTasks (validation fictive, TP 3C)
+#   Ouverte le    : 2026-12-02
+#   Expire le     : 2027-01-01 (30 jours)
+CVE-0000-0000 exp:2027-01-01
