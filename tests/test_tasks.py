@@ -1,11 +1,38 @@
-def test_page_accueil(client):
-    resp = client.get("/")
+def test_infos_api(client):
+    resp = client.get("/api")
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["application"] == "VinciTasks"
     assert data["version"] == client.get("/health").get_json()["version"]
     assert "GET /health" in data["routes"]
     assert "GET /tasks" in data["routes"]
+
+
+def test_racine_json_pour_un_client_api(client):
+    for accept in (None, "*/*", "application/json"):
+        headers = {"Accept": accept} if accept else {}
+        resp = client.get("/", headers=headers)
+        assert resp.status_code == 200
+        assert resp.mimetype == "application/json"
+        assert resp.get_json()["application"] == "VinciTasks"
+
+
+def test_page_web_pour_un_navigateur(client):
+    navigateur = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    resp = client.get("/", headers={"Accept": navigateur})
+    assert resp.status_code == 200
+    assert resp.mimetype == "text/html"
+    assert resp.headers["Vary"] == "Accept"
+    page = resp.get_data(as_text=True)
+    assert "<title>VinciTasks</title>" in page
+    assert client.get("/health").get_json()["version"] in page
+
+
+def test_fichiers_de_la_page_web(client):
+    for fichier in ("/static/app.js", "/static/style.css"):
+        resp = client.get(fichier)
+        assert resp.status_code == 200
+        resp.close()
 
 
 def test_health(client):

@@ -1,5 +1,5 @@
 import yaml
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, make_response, render_template, request
 
 from app.db import get_db
 
@@ -19,6 +19,7 @@ def _to_dict(row):
 
 ROUTES = (
     "GET /",
+    "GET /api",
     "GET /health",
     "GET /tasks",
     "POST /tasks",
@@ -29,13 +30,32 @@ ROUTES = (
 )
 
 
-@bp.get("/")
-def index():
+def _infos_api():
     return jsonify(
         application="VinciTasks",
         version=current_app.config["APP_VERSION"],
         routes=list(ROUTES),
     )
+
+
+@bp.get("/")
+def index():
+    """Page web pour un navigateur, données JSON pour un client d'API."""
+    choix = request.accept_mimetypes.best_match(
+        ["application/json", "text/html"], default="application/json"
+    )
+    if choix == "text/html":
+        page = render_template("index.html", version=current_app.config["APP_VERSION"])
+        resp = make_response(page)
+    else:
+        resp = _infos_api()
+    resp.headers["Vary"] = "Accept"
+    return resp
+
+
+@bp.get("/api")
+def api_index():
+    return _infos_api()
 
 
 @bp.get("/health")

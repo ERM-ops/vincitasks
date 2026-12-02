@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VinciTasks</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="entete">
+    <h1>VinciTasks</h1>
+    <span class="version">Version {{ version }}</span>
+  </header>
+
+  <main>
+    <section class="carte">
+      <h2>Nouvelle tâche</h2>
+      <form id="formulaire" class="formulaire">
+        <div class="champ champ-titre">
+          <label for="titre">Titre</label>
+          <input id="titre" type="text" required maxlength="200" placeholder="Ex. : relire la PR" autocomplete="off">
+        </div>
+        <div class="champ">
+          <label for="priorite">Priorité</label>
+          <select id="priorite">
+            <option value="basse">Basse</option>
+            <option value="normale" selected>Normale</option>
+            <option value="haute">Haute</option>
+          </select>
+        </div>
+        <button type="submit" class="bouton-principal">Ajouter</button>
+      </form>
+      <p id="message" class="message" role="status"></p>
+    </section>
+
+    <section class="carte">
+      <div class="entete-liste">
+        <h2>Tâches</h2>
+        <select id="filtre" aria-label="Filtrer par priorité">
+          <option value="">Toutes les priorités</option>
+          <option value="haute">Haute</option>
+          <option value="normale">Normale</option>
+          <option value="basse">Basse</option>
+        </select>
+      </div>
+      <ul id="liste" class="liste"></ul>
+      <p id="vide" class="vide" hidden>Aucune tâche pour le moment.</p>
+    </section>
+  </main>
+
+  <footer class="pied">
+    <a href="{{ url_for('api.api_index') }}">Données de l'API (JSON)</a>
+    <span aria-hidden="true">·</span>
+    <a href="{{ url_for('api.health') }}">État du service</a>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
