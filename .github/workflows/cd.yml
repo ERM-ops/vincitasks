@@ -101,12 +101,22 @@ jobs:
       - name: Déployer l'image par digest
         env:
           IMAGE: ${{ needs.image.outputs.image }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
         run: bash scripts/deploy.sh production "$IMAGE"
 
       - name: Test de fumée
         env:
           VERSION: ${{ needs.image.outputs.version }}
         run: bash scripts/smoke-test.sh "$VERSION"
+
+      - name: Vérifier la présence de SECRET_KEY (sans l'afficher)
+        run: |
+          if docker exec vincitasks-production sh -c 'test -n "$SECRET_KEY"'; then
+            echo "SECRET_KEY présente dans le conteneur de production"
+          else
+            echo "::error::SECRET_KEY absente du conteneur de production"
+            exit 1
+          fi
 
       - name: Résumé du déploiement
         env:
