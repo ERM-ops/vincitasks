@@ -14,8 +14,12 @@ permissions: {}
 jobs:
   zap:
     name: DAST (OWASP ZAP baseline)
-    # Après le CD : seulement s'il a réussi. Lancement manuel : toujours.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # Après le CD : seulement s'il a réussi ET s'il a été déclenché par un push (main ou tag v*).
+    # Le code testé est donc toujours du code déjà fusionné, jamais celui d'une PR non relue.
+    # Lancement manuel : toujours.
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
