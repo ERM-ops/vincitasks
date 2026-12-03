@@ -1,0 +1,74 @@
+name: DAST
+
+# Règle R9 de la PSSI : tester l'application en fonctionnement, en recette, avec OWASP ZAP.
+# Le scan part après le workflow CD (recette simulée sur le runner, comme au jour 2),
+# ou à la main depuis l'onglet Actions.
+on:
+  workflow_run:
+    workflows: ["CD"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  zap:
+    name: DAST (OWASP ZAP baseline)
+    # Après le CD : seulement s'il a réussi. Lancement manuel : toujours.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Après le CD : le commit exact que le CD vient de traiter.
+          # Lancement manuel : le commit de la branche choisie.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false  # le jeton n'est pas conservé dans .git/config
+
+      - name: Construire l'image
+        run: docker build -t vincitasks:dast .
+
+      - name: Démarrer l'application (recette simulée sur le runner)
+        run: docker run -d --name vincitasks-dast -p 8000:8000 vincitasks:dast
+
+      - name: Attendre que l'application réponde
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then echo; exit 0; fi
+            echo "Tentative ${i}/30 : l'application ne répond pas encore"
+            sleep 2
+          done
+          echo "::error::L'application ne répond pas"
+          docker logs vincitasks-dast
+          exit 1
+
+      # Une tâche existe : ZAP analyse une vraie réponse, pas une liste vide
+      - name: Créer une tâche de test
+        run: |
+          curl -fsS -X POST http://localhost:8000/tasks \
+            -H "Content-Type: application/json" \
+            -d '{"title": "Tâche de test DAST", "priorite": "haute"}'
+
+      # Règles dans zap-rules.tsv : FAIL bloque le job, WARN signale, IGNORE masque.
+      # -I : un simple avertissement (WARN) ne fait pas échouer le job.
+      - name: Scan ZAP baseline
+        run: |
+          chmod a+w "$PWD"
+          docker run --rm --network host -v "$PWD:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:8000/tasks -c zap-rules.tsv \
+            -r zap-rapport.html -J zap-rapport.json -I
+
+      # Archivé même si le scan échoue : c'est la preuve (règle R10 : 90 jours)
+      - name: Archiver les rapports ZAP
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rapport-zap
+          path: |
+            zap-rapport.html
+            zap-rapport.json
+          retention-days: 90
+          if-no-files-found: warn
