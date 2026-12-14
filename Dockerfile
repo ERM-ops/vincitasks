@@ -1,11 +1,11 @@
 # Etape 1 (build) : installation des dependances dans /install
-FROM python:3.12-slim AS build
+FROM python:3.13-slim AS build
 WORKDIR /build
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Etape 2 (image finale) : Python, les dependances deja installees et le code, rien d'autre
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 # Correctifs de securite Debian publies apres la construction de l'image de base
 # (exemple : CVE-2026-124851 sur libzstd1, corrigee par DSA-6657-1). Regles R3 et R5.
